@@ -1,0 +1,55 @@
+# cargoforge
+
+The command-line tool for [CargoForge](https://cargoforge.dev): deploy a
+`docker-compose.yml` from your terminal, follow its logs, open a shell in it.
+
+```sh
+curl -fsSL https://cargoforge.dev/install.sh | sh   # or: go install github.com/cargoforge/cli/cmd/cargoforge@latest
+cargoforge login
+cd my-app && cargoforge up
+```
+
+`up` deploys the compose file in the folder (creating a project for it the
+first time), waits until it's running, and prints its public addresses.
+
+| Command | |
+| --- | --- |
+| `login` / `logout` / `whoami` | Sign in by approving a code in the dashboard (works over SSH) |
+| `up [-f file] [--detach]` | Deploy, and wait for it |
+| `status` | The current deployment and addresses |
+| `logs [service] [-f]` | Logs; `-f` follows them live |
+| `shell [service] [--root]` | A shell in a running service |
+| `open [service]` | Open a service's address in the browser |
+| `env ls` / `env set K=V` / `env unset K` | Environment variables (write-only values) |
+| `cron ls` / `cron run NAME` / `cron logs NAME` | Cron jobs |
+| `restart` / `stop` / `start` | The current deployment |
+| `projects` / `link [name]` | Your projects; which one this folder deploys to |
+
+Full docs: https://docs.cargoforge.dev/automate/cli/
+
+## How it works
+
+- **Sign-in** is a device code: `cargoforge login` shows a code and a link,
+  you approve it in the dashboard, and the CLI collects a token. It's stored
+  in your user config folder (`~/.config/cargoforge/credentials.json`),
+  readable by you only, and shows up under API Keys in the dashboard, where
+  you can sign it out. In CI, set `CARGOFORGE_TOKEN` to an API key instead.
+- **The folder's project** is in `.cargoforge/project.json`. It's not a
+  secret; commit it so your team deploys to the same project.
+- **env_file, secrets and configs**: the files your compose file names are
+  sent with it (64 KB each), since the server can't read your disk.
+- **`build:`** (Cargo plan): the CLI uploads only what the builds need: each
+  build context minus what its `.dockerignore` excludes, the Dockerfiles, and
+  the compose file and the files it names. It's built on your project's
+  server in an isolated builder, like a push from a connected repo.
+
+## Development
+
+```sh
+go test ./...
+go build -o cargoforge ./cmd/cargoforge
+CARGOFORGE_API_URL=http://localhost:8000 ./cargoforge login
+```
+
+Releases: push a tag like `v1.2.3`; the release workflow builds every
+platform with GoReleaser.
