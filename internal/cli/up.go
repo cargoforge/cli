@@ -1,0 +1,318 @@
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/cargoforge/cli/internal/api"
+	"github.com/cargoforge/cli/internal/archive"
+	"github.com/cargoforge/cli/internal/compose"
+)
+
+// How long `up` waits for a deployment to settle before giving up waiting
+// (the deployment carries on; `cargoforge status` shows it).
+const upWaitLimit = 20 * time.Minute
+
+func newKey(prefix string) string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return prefix + hex.EncodeToString(b)
+}
+
+func (a *App) up(ctx context.Context, args []string) error {
+	fs := a.flags("up [-f compose.yml] [--project NAME] [--detach] [--yes]", "up")
+	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
+	projectName := fs.String("project", "", "project name or id (default: the one this folder is linked to)")
+	detach := fs.Bool("detach", false, "don't wait for the deployment to finish")
+	yes := fs.Bool("yes", false, "create the project without asking, if this folder has none")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	client, err := a.client()
+	if err != nil {
+		return err
+	}
+
+	path, err := compose.Find(a.Dir, *file)
+	if err != nil {
+		return err
+	}
+	parsed, err := compose.Parse(path)
+	if err != nil {
+		return err
+	}
+
+	project, err := a.projectForUp(ctx, client, *projectName, filepath.Dir(path), *yes)
+	if err != nil {
+		return err
+	}
+	files, err := parsed.ReadReferenced()
+	if err != nil {
+		return err
+	}
+
+	var deployment api.Deployment
+	if len(parsed.Builds) == 0 {
+		if err := a.deployImages(ctx, client, project, parsed, files, &deployment); err != nil {
+			return err
+		}
+	} else {
+		if err := a.deployBuild(ctx, client, project, parsed, &deployment); err != nil {
+			return err
+		}
+	}
+	a.printf("Deploying %s (version %d).\n", project.Name, deployment.Version)
+	if *detach {
+		a.printf("Follow it with `cargoforge status` or `cargoforge logs -f`.\n")
+		return nil
+	}
+	return a.waitAndReport(ctx, client, project, deployment.ID)
+}
+
+// projectForUp is the project to deploy to; with none linked, it offers to
+// create one named after the folder and links it.
+func (a *App) projectForUp(ctx context.Context, client *api.Client, flagValue, dir string, yes bool) (*api.Project, error) {
+	if flagValue != "" || os.Getenv("CARGOFORGE_PROJECT") != "" {
+		return a.resolveProject(ctx, client, flagValue)
+	}
+	link, err := readLink(a.Dir)
+	if err != nil {
+		return nil, err
+	}
+	if link != nil {
+		return a.resolveProject(ctx, client, "")
+	}
+	name := defaultProjectName(dir)
+	existing, err := findProject(ctx, client, name)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		if !yes && !a.confirm(fmt.Sprintf("Deploy to your existing project %q?", existing.Name)) {
+			return nil, errors.New("not deployed: pick a project with --project, or `cargoforge link`")
+		}
+		if err := writeLink(a.Dir, projectLink{ProjectID: existing.ID, Name: existing.Name}); err != nil {
+			return nil, err
+		}
+		return existing, nil
+	}
+	if !yes && !a.confirm(fmt.Sprintf("This folder isn't linked to a project. Create %q?", name)) {
+		return nil, errors.New("not deployed: run with --yes to create the project, or `cargoforge link NAME`")
+	}
+	project, err := createProject(ctx, client, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeLink(a.Dir, projectLink{ProjectID: project.ID, Name: project.Name}); err != nil {
+		return nil, err
+	}
+	a.printf("Created project %s and linked this folder to it.\n", project.Name)
+	return project, nil
+}
+
+func (a *App) deployImages(ctx context.Context, client *api.Client, project *api.Project, parsed *compose.File, files map[string]string, out *api.Deployment) error {
+	body := map[string]any{"compose_yaml": parsed.Text}
+	if len(parsed.Referenced) > 0 {
+		body["files"] = files
+	}
+	base := "/projects/" + api.Escape(project.ID) + "/deployments"
+	var check api.Validation
+	if err := client.Post(ctx, base+"/validate", body, &check); err != nil {
+		return err
+	}
+	for _, notice := range check.Notices {
+		a.printf("Note: %s\n", notice)
+	}
+	if !check.Valid {
+		return errors.New(strings.Join(check.Errors, "\n"))
+	}
+	return client.Do(ctx, http.MethodPost, base, body, out, map[string]string{"Idempotency-Key": newKey("cli-up-")})
+}
+
+// buildRoot is the folder uploaded for a build: the compose file's folder,
+// or the closest folder above it that holds every build context too.
+func buildRoot(parsed *compose.File) (string, []archive.Context, error) {
+	root, err := filepath.Abs(parsed.Dir())
+	if err != nil {
+		return "", nil, err
+	}
+	var contexts []archive.Context
+	for _, b := range parsed.Builds {
+		dir := filepath.Clean(filepath.Join(parsed.Dir(), filepath.FromSlash(b.Context)))
+		dir, err = filepath.Abs(dir)
+		if err != nil {
+			return "", nil, err
+		}
+		dockerfile := filepath.Join(dir, filepath.FromSlash(b.Dockerfile))
+		contexts = append(contexts, archive.Context{Dir: dir, Dockerfile: dockerfile})
+		for !archive.Within(root, dir) || !archive.Within(root, dockerfile) {
+			parent := filepath.Dir(root)
+			if parent == root {
+				return "", nil, fmt.Errorf("service %q's build context %s can't be uploaded", b.Service, b.Context)
+			}
+			root = parent
+		}
+	}
+	home, _ := os.UserHomeDir()
+	if root == filepath.Dir(root) || (home != "" && root == home) {
+		return "", nil, fmt.Errorf("a build context reaches up to %s; keep build contexts inside the project folder", root)
+	}
+	return root, contexts, nil
+}
+
+func (a *App) deployBuild(ctx context.Context, client *api.Client, project *api.Project, parsed *compose.File, out *api.Deployment) error {
+	root, contexts, err := buildRoot(parsed)
+	if err != nil {
+		return err
+	}
+	composeAbs, _ := filepath.Abs(parsed.Path)
+	extra := []string{composeAbs}
+	for _, ref := range parsed.Referenced {
+		extra = append(extra, filepath.Join(filepath.Dir(composeAbs), filepath.FromSlash(ref.Path)))
+	}
+	names := make([]string, 0, len(parsed.Builds))
+	for _, b := range parsed.Builds {
+		names = append(names, b.Service)
+	}
+	a.printf("Packing the build context for %s...\n", strings.Join(names, ", "))
+	packed, err := archive.Pack(root, contexts, extra)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(packed.Path)
+
+	base := "/projects/" + api.Escape(project.ID) + "/deployments"
+	var upload api.BuildUpload
+	if err := client.Post(ctx, base+"/uploads", nil, &upload); err != nil {
+		return err
+	}
+	if upload.MaxBytes > 0 && packed.Size > upload.MaxBytes {
+		return fmt.Errorf("the build context is %s; the limit is %s. Add what the build doesn't need to .dockerignore",
+			humanBytes(packed.Size), humanBytes(upload.MaxBytes))
+	}
+	a.printf("Uploading %d files (%s)...\n", packed.Files, humanBytes(packed.Size))
+	if err := putFile(ctx, upload.UploadURL, packed.Path, packed.Size); err != nil {
+		return err
+	}
+	composeRel, err := filepath.Rel(root, composeAbs)
+	if err != nil {
+		return err
+	}
+	body := map[string]string{"compose_path": filepath.ToSlash(composeRel), "context_sha256": packed.SHA256}
+	return client.Post(ctx, base+"/uploads/"+api.Escape(upload.UploadID)+"/build", body, out)
+}
+
+func putFile(ctx context.Context, url, path string, size int64) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, f)
+	if err != nil {
+		return err
+	}
+	req.ContentLength = size
+	req.Header.Set("Content-Type", "application/gzip")
+	resp, err := (&http.Client{Timeout: 30 * time.Minute}).Do(req)
+	if err != nil {
+		return fmt.Errorf("uploading the build context failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("uploading the build context failed: %s", resp.Status)
+	}
+	return nil
+}
+
+// waitAndReport follows the deployment until it settles, then shows its
+// addresses (or what went wrong).
+func (a *App) waitAndReport(ctx context.Context, client *api.Client, project *api.Project, deploymentID string) error {
+	path := "/projects/" + api.Escape(project.ID) + "/deployments/" + api.Escape(deploymentID)
+	deadline := time.Now().Add(upWaitLimit)
+	last := ""
+	var d api.Deployment
+	for {
+		if err := client.Get(ctx, path, &d); err != nil {
+			return err
+		}
+		state := describe(d)
+		if state != last {
+			a.printf("  %s\n", state)
+			last = state
+		}
+		if d.Settled() {
+			break
+		}
+		if time.Now().After(deadline) {
+			a.printf("Still not settled after %s; it carries on. Check with `cargoforge status`.\n", upWaitLimit)
+			return nil
+		}
+		if err := a.Sleep(ctx, a.PollInterval); err != nil {
+			return err
+		}
+	}
+	switch d.ActualState {
+	case "running":
+		a.printf("Deployed.\n")
+		return a.printEndpoints(ctx, client, project)
+	case "degraded":
+		a.printf("Deployed, but not every service is healthy: %s\n", d.Problem())
+		_ = a.printEndpoints(ctx, client, project)
+		return errors.New("see `cargoforge logs SERVICE` for what went wrong")
+	default:
+		problem := d.Problem()
+		if problem == "" {
+			problem = "the deployment ended up " + d.ActualState
+		}
+		return fmt.Errorf("%s\nSee `cargoforge logs` for more", problem)
+	}
+}
+
+func describe(d api.Deployment) string {
+	switch {
+	case d.Status == "failed":
+		return "failed"
+	case d.ActualState == "unknown" || d.ActualState == "":
+		return "waiting for its server (building first, if it builds)"
+	default:
+		return strings.ReplaceAll(d.ActualState, "_", " ")
+	}
+}
+
+func (a *App) printEndpoints(ctx context.Context, client *api.Client, project *api.Project) error {
+	var endpoints []api.Endpoint
+	if err := client.Get(ctx, "/projects/"+api.Escape(project.ID)+"/endpoints", &endpoints); err != nil {
+		return err
+	}
+	if len(endpoints) == 0 {
+		a.printf("No published ports, so no public address (add ports: to a service).\n")
+		return nil
+	}
+	for _, e := range endpoints {
+		note := ""
+		if e.Starting {
+			note = " (starting)"
+		}
+		a.printf("  %-16s %s%s\n", e.ServiceName, e.URL(), note)
+	}
+	return nil
+}
+
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d bytes", n)
+}
