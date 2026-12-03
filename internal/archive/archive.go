@@ -170,7 +170,15 @@ func writeEntry(tw *tar.Writer, root, name string) (bool, error) {
 			return false, err
 		}
 		resolved, err := filepath.EvalSymlinks(full)
-		if err != nil || !Within(root, resolved) {
+		// Compare against root resolved the same way: a project under a
+		// symlinked folder (macOS's /var is /private/var) or a Windows
+		// short name (RUNNER~1) resolves to a different spelling of the
+		// same place.
+		realRoot, rootErr := filepath.EvalSymlinks(root)
+		if rootErr != nil {
+			realRoot = root
+		}
+		if err != nil || !Within(realRoot, resolved) {
 			return false, fmt.Errorf("%s links outside the folder being uploaded (%s); the build can't follow it", name, target)
 		}
 		header := &tar.Header{Typeflag: tar.TypeSymlink, Name: name, Linkname: target, Mode: 0o777, ModTime: info.ModTime()}

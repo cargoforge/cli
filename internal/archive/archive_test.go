@@ -128,3 +128,26 @@ func TestPackNeedsTheDockerfile(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// A project under a symlinked folder (macOS's /var is /private/var) packs
+// its own symlinks: they resolve to a different spelling of the same place.
+func TestPackUnderASymlinkedFolder(t *testing.T) {
+	base := t.TempDir()
+	write(t, base, "real/proj/Dockerfile", "FROM scratch\n")
+	write(t, base, "real/proj/app.js", "console.log(1)")
+	if err := os.Symlink(filepath.Join(base, "real"), filepath.Join(base, "alias")); err != nil {
+		t.Skip("symlinks need extra rights here:", err)
+	}
+	root := filepath.Join(base, "alias", "proj")
+	if err := os.Symlink("app.js", filepath.Join(root, "link.js")); err != nil {
+		t.Skip("symlinks need extra rights here:", err)
+	}
+	res, err := Pack(root, []Context{{Dir: root, Dockerfile: filepath.Join(root, "Dockerfile")}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(res.Path)
+	if got := entries(t, res.Path)["link.js"]; got != "-> app.js" {
+		t.Errorf("symlink = %q", got)
+	}
+}
