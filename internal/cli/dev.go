@@ -1,0 +1,333 @@
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/cargoforge/cli/internal/api"
+	"github.com/cargoforge/cli/internal/compose"
+	"github.com/cargoforge/cli/internal/config"
+)
+
+// `cargoforge dev` keeps its files in .cargoforge/dev/ next to the compose
+// file, git-ignored: the generated override, and `env`, the person's local
+// values for the project's env vars (which CargoForge never gives back).
+const devDir = ".cargoforge/dev"
+
+// overrideNames are the override files `docker compose` reads on its own
+// next to a default-named compose file. Passing -f turns that off, so
+// `dev` passes them itself.
+var overrideNames = []string{"compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml"}
+
+const devUsage = `dev [-f compose.yml] [--engine docker|podman|nerdctl] [--detach] [--no-watch]
+       cargoforge dev down [--volumes]     stop and remove the local app
+       cargoforge dev cron NAME            run a scheduled service once
+       cargoforge dev config               print the generated compose override`
+
+// devRun is what every `dev` subcommand shares: the compose files and the
+// generated override, ready to hand to an engine.
+type devRun struct {
+	dir     string
+	files   []string
+	plan    *compose.DevPlan
+	envPath string
+}
+
+func (a *App) dev(ctx context.Context, args []string) error {
+	sub := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		sub, args = args[0], args[1:]
+	}
+	fs := a.flags(devUsage, "dev")
+	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
+	engineName := fs.String("engine", os.Getenv("CARGOFORGE_ENGINE"), "docker, podman or nerdctl (default: the first one installed and running)")
+	detach := fs.Bool("detach", false, "start it in the background")
+	noWatch := fs.Bool("no-watch", false, "don't rebuild a service when its files change")
+	volumes := fs.Bool("volumes", false, "with down: also delete the app's volumes")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	switch sub {
+	case "", "up", "down", "config":
+		if fs.NArg() > 0 {
+			return errors.New("usage: cargoforge " + devUsage)
+		}
+	case "cron":
+		if fs.NArg() != 1 {
+			return errors.New("usage: cargoforge dev cron NAME")
+		}
+	default:
+		return fmt.Errorf("unknown `dev` command %q: use down, cron or config", sub)
+	}
+
+	run, err := a.prepareDev(ctx, *file, sub == "" || sub == "up")
+	if err != nil {
+		return err
+	}
+	if sub == "config" {
+		_, err := a.Out.Write(run.plan.Override)
+		return err
+	}
+	if sub == "cron" {
+		if err := checkCron(run.plan, fs.Arg(0)); err != nil {
+			return err
+		}
+	}
+
+	e, err := a.findEngine(ctx, run.dir, *engineName)
+	if err != nil {
+		return err
+	}
+	switch sub {
+	case "down":
+		downArgs := []string{"down", "--remove-orphans"}
+		if *volumes {
+			downArgs = append(downArgs, "--volumes")
+		}
+		return a.compose(ctx, e, run, downArgs...)
+	case "cron":
+		return a.compose(ctx, e, run, "--profile", compose.CronProfile, "run", "--rm", fs.Arg(0))
+	}
+	return a.devUp(ctx, e, run, *detach, !*noWatch)
+}
+
+// prepareDev finds the compose file, writes the override, and (when
+// starting) checks the project's env vars against the local env file.
+func (a *App) prepareDev(ctx context.Context, file string, starting bool) (*devRun, error) {
+	p, err := compose.Find(a.Dir, file)
+	if err != nil {
+		return nil, err
+	}
+	run := &devRun{dir: filepath.Dir(p), files: []string{p}}
+	if file == "" {
+		for _, name := range overrideNames {
+			if o := filepath.Join(run.dir, name); fileExists(o) {
+				run.files = append(run.files, o)
+				break
+			}
+		}
+	}
+	dir := filepath.Join(run.dir, filepath.FromSlash(devDir))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	if !fileExists(filepath.Join(dir, ".gitignore")) {
+		_ = os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("# Local only: generated files and your env var values.\n*\n"), 0o644)
+	}
+	run.envPath = filepath.Join(dir, "env")
+	if starting {
+		a.syncEnvNames(ctx, run.envPath)
+	}
+	opts := compose.DevOptions{}
+	if set, _ := readEnvFile(run.envPath); len(set) > 0 {
+		opts.EnvFile = run.envPath
+	}
+	run.plan, err = compose.Dev(p, opts)
+	if err != nil {
+		return nil, err
+	}
+	override := filepath.Join(dir, "compose.yml")
+	if err := os.WriteFile(override, run.plan.Override, 0o644); err != nil {
+		return nil, err
+	}
+	run.files = append(run.files, override)
+	return run, nil
+}
+
+func checkCron(plan *compose.DevPlan, name string) error {
+	for _, c := range plan.CronServices {
+		if c == name {
+			return nil
+		}
+	}
+	if len(plan.CronServices) == 0 {
+		return errors.New("no service here has x-cargoforge.schedule")
+	}
+	return fmt.Errorf("%s isn't a scheduled service; these are: %s", name, strings.Join(plan.CronServices, ", "))
+}
+
+// compose runs one Docker Compose command in the foreground.
+func (a *App) compose(ctx context.Context, e *engine, run *devRun, args ...string) error {
+	full := append([]string{}, e.Compose[1:]...)
+	for _, f := range run.files {
+		full = append(full, "-f", f)
+	}
+	full = append(full, args...)
+	return a.execute(ctx, ExecRequest{Name: e.Compose[0], Args: full, Dir: run.dir, Stdin: a.In, Stdout: a.Out, Stderr: a.Err})
+}
+
+func (a *App) devUp(ctx context.Context, e *engine, run *devRun, detach, watch bool) error {
+	a.printf("Running %s with %s.\n", filepath.Base(run.files[0]), e.Name)
+	for _, note := range run.plan.Notes {
+		a.printf("  %s\n", note)
+	}
+	if len(run.plan.CronServices) > 0 {
+		a.printf("  Scheduled (not started): %s. Run one with `cargoforge dev cron NAME`.\n", strings.Join(run.plan.CronServices, ", "))
+	}
+	if err := a.compose(ctx, e, run, "up", "--detach", "--build", "--remove-orphans"); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("%s couldn't start the app (see above)", e.Name)
+	}
+	a.printAddresses(ctx, e, run)
+	if detach {
+		a.printf("Running in the background. `cargoforge dev down` stops it.\n")
+		return nil
+	}
+	if watch && e.Watch && len(run.plan.Watched) > 0 {
+		a.printf("Watching %s: saving a file rebuilds it. Ctrl-C stops the app.\n", strings.Join(run.plan.Watched, ", "))
+		_ = a.compose(ctx, e, run, "up", "--watch")
+		return nil
+	}
+	if watch && !e.Watch && len(run.plan.Watched) > 0 {
+		a.printf("%s's Compose can't watch files, so run `cargoforge dev` again after a change.\n", e.Name)
+	}
+	a.printf("Showing logs. Ctrl-C stops the app.\n")
+	_ = a.compose(ctx, e, run, "logs", "--follow")
+	// Ctrl-C ended the logs, not the app: stop it, as `up` in the
+	// foreground would. ctx is done by now, so this gets its own.
+	stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return a.compose(stopCtx, e, run, "stop")
+}
+
+type psEntry struct {
+	Service    string `json:"Service"`
+	Publishers []struct {
+		PublishedPort int    `json:"PublishedPort"`
+		Protocol      string `json:"Protocol"`
+	} `json:"Publishers"`
+}
+
+// printAddresses lists each service's published ports as local URLs.
+func (a *App) printAddresses(ctx context.Context, e *engine, run *devRun) {
+	args := append([]string{}, e.Compose[1:]...)
+	for _, f := range run.files {
+		args = append(args, "-f", f)
+	}
+	out, err := a.probe(ctx, run.dir, e.Compose[0], append(args, "ps", "--format", "json")...)
+	if err != nil {
+		return
+	}
+	urls := parsePS(out)
+	if len(urls) == 0 {
+		a.printf("No service publishes a port (add ports: to reach one from your browser).\n")
+		return
+	}
+	a.printf("Addresses:\n")
+	for _, u := range urls {
+		a.printf("  %-16s %s\n", u[0], u[1])
+	}
+}
+
+// parsePS reads `compose ps --format json` (a JSON array from older
+// Compose, one object per line from newer) into [service, URL] pairs.
+func parsePS(out string) [][2]string {
+	var entries []psEntry
+	trimmed := strings.TrimSpace(out)
+	if strings.HasPrefix(trimmed, "[") {
+		_ = json.Unmarshal([]byte(trimmed), &entries)
+	} else {
+		for _, line := range strings.Split(trimmed, "\n") {
+			var e psEntry
+			if json.Unmarshal([]byte(line), &e) == nil {
+				entries = append(entries, e)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	var urls [][2]string
+	for _, e := range entries {
+		for _, p := range e.Publishers {
+			if p.PublishedPort == 0 || (p.Protocol != "" && p.Protocol != "tcp") {
+				continue
+			}
+			u := fmt.Sprintf("http://localhost:%d", p.PublishedPort)
+			if !seen[e.Service+u] {
+				seen[e.Service+u] = true
+				urls = append(urls, [2]string{e.Service, u})
+			}
+		}
+	}
+	sort.SliceStable(urls, func(i, j int) bool { return urls[i][0] < urls[j][0] })
+	return urls
+}
+
+// syncEnvNames compares the linked project's env vars with the local env
+// file. Best effort: signed out, not linked or offline, it says nothing.
+func (a *App) syncEnvNames(ctx context.Context, envPath string) {
+	apiURL, token, err := config.Resolve()
+	if err != nil || token == "" {
+		return
+	}
+	link, err := readLink(a.Dir)
+	if err != nil || link == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var vars []api.EnvVar
+	if err := api.New(apiURL, token).Get(ctx, "/projects/"+api.Escape(link.ProjectID)+"/env-vars", &vars); err != nil || len(vars) == 0 {
+		return
+	}
+	rel := filepath.ToSlash(filepath.Join(devDir, "env"))
+	set, err := readEnvFile(envPath)
+	if errors.Is(err, os.ErrNotExist) {
+		var b strings.Builder
+		b.WriteString("# Values for your CargoForge project's environment variables, for\n")
+		b.WriteString("# `cargoforge dev`. CargoForge never gives a value back once it's set,\n")
+		b.WriteString("# so fill them in here. This folder is git-ignored.\n")
+		for _, v := range vars {
+			fmt.Fprintf(&b, "# %s=\n", v.Key)
+		}
+		_ = os.WriteFile(envPath, []byte(b.String()), 0o600)
+		a.printf("Your project has %d environment variables on CargoForge. Fill in their values in %s.\n", len(vars), rel)
+		return
+	}
+	var missing []string
+	for _, v := range vars {
+		if !set[v.Key] {
+			missing = append(missing, v.Key)
+		}
+	}
+	if len(missing) > 0 {
+		a.printf("Not set in %s: %s.\n", rel, strings.Join(missing, ", "))
+	}
+}
+
+// readEnvFile returns the names an env file assigns (KEY=..., not
+// commented out).
+func readEnvFile(p string) (map[string]bool, error) {
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	set := map[string]bool{}
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		if k, _, ok := strings.Cut(line, "="); ok && strings.TrimSpace(k) != "" {
+			set[strings.TrimSpace(k)] = true
+		}
+	}
+	return set, nil
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}

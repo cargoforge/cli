@@ -33,6 +33,10 @@ type App struct {
 	Sleep       func(ctx context.Context, d time.Duration) error
 	// PollInterval between deployment/run status checks.
 	PollInterval time.Duration
+	// Exec runs a program and LookPath finds one (for `dev`); nil means the
+	// real ones.
+	Exec     func(ctx context.Context, r ExecRequest) error
+	LookPath func(name string) (string, error)
 
 	in *bufio.Reader
 }
@@ -64,6 +68,7 @@ func commands() []command {
 		{"logout", "Sign this machine out", (*App).logout},
 		{"whoami", "Show who you're signed in as", (*App).whoami},
 		{"up", "Deploy the compose file in this folder, and wait for it", (*App).up},
+		{"dev", "Run the compose file in this folder on this machine, as on CargoForge", (*App).dev},
 		{"status", "Show the project's deployment and addresses", (*App).status},
 		{"logs", "Show a service's logs (-f to follow)", (*App).logs},
 		{"shell", "Open a shell in a running service", (*App).shell},

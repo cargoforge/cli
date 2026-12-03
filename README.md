@@ -16,6 +16,7 @@ first time), waits until it's running, and prints its public addresses.
 | --- | --- |
 | `login` / `logout` / `whoami` | Sign in by approving a code in the dashboard (works over SSH) |
 | `up [-f file] [--detach]` | Deploy, and wait for it |
+| `dev [--detach]` / `dev down` / `dev cron NAME` | Run it on this machine with your Docker or Podman, as on CargoForge |
 | `status` | The current deployment and addresses |
 | `logs [service] [-f]` | Logs; `-f` follows them live |
 | `shell [service] [--root]` | A shell in a running service |
@@ -28,6 +29,14 @@ first time), waits until it's running, and prints its public addresses.
 Full docs: https://docs.cargoforge.dev/automate/cli/
 
 ## How it works
+
+- **`dev`** runs the compose file with the container engine already on the
+  machine (it looks for `docker`, then `podman`, then `nerdctl`). It writes
+  `.cargoforge/dev/compose.yml`, an override Compose reads after your file,
+  that carries over CargoForge's default CPU and memory limits, leaves
+  `x-cargoforge.schedule` services out (`dev cron NAME` runs one), runs one
+  replica, and adds a rebuild watch to each service that builds, then runs
+  `compose up` and `compose up --watch`. `cargoforge dev config` prints it.
 
 - **Sign-in** is a device code: `cargoforge login` shows a code and a link,
   you approve it in the dashboard, and the CLI collects a token. It's stored
