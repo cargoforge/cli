@@ -28,10 +28,12 @@ const devDir = ".cargoforge/dev"
 // `dev` passes them itself.
 var overrideNames = []string{"compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml"}
 
-const devUsage = `dev [-f compose.yml] [--engine docker|podman|nerdctl] [--detach] [--no-watch]
+const devUsage = `dev [-f compose.yml] [--engine docker|podman|nerdctl|builtin] [--detach] [--no-watch]
+       cargoforge dev PROJECT [--fresh] [--dir DIR]   run a copy of a project that's on CargoForge
        cargoforge dev down [--volumes]     stop and remove the local app
        cargoforge dev cron NAME            run a scheduled service once
-       cargoforge dev config               print the generated compose override`
+       cargoforge dev config               print the generated compose override
+       cargoforge dev runtime [status|stop|delete]   the built-in runtime`
 
 // devRun is what every `dev` subcommand shares: the compose files and the
 // generated override, ready to hand to an engine.
@@ -43,13 +45,21 @@ type devRun struct {
 }
 
 func (a *App) dev(ctx context.Context, args []string) error {
-	sub := ""
+	sub, project := "", ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		sub, args = args[0], args[1:]
+		switch args[0] {
+		case "up", "down", "cron", "config", "runtime":
+			sub = args[0]
+		default:
+			project = args[0]
+		}
+		args = args[1:]
 	}
 	fs := a.flags(devUsage, "dev")
 	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
-	engineName := fs.String("engine", os.Getenv("CARGOFORGE_ENGINE"), "docker, podman or nerdctl (default: the first one installed and running)")
+	engineName := fs.String("engine", os.Getenv("CARGOFORGE_ENGINE"), "docker, podman, nerdctl or builtin (default: the first one running, else the built-in runtime)")
+	fresh := fs.Bool("fresh", false, "with PROJECT: take a new backup, even if there's a copy here")
+	into := fs.String("dir", "", "with PROJECT: the folder to put the copy in (default: ./PROJECT)")
 	detach := fs.Bool("detach", false, "start it in the background")
 	noWatch := fs.Bool("no-watch", false, "don't rebuild a service when its files change")
 	volumes := fs.Bool("volumes", false, "with down: also delete the app's volumes")
@@ -65,11 +75,25 @@ func (a *App) dev(ctx context.Context, args []string) error {
 		if fs.NArg() != 1 {
 			return errors.New("usage: cargoforge dev cron NAME")
 		}
-	default:
-		return fmt.Errorf("unknown `dev` command %q: use down, cron or config", sub)
+	case "runtime":
+		if fs.NArg() > 1 {
+			return errors.New("usage: cargoforge dev runtime [status|stop|delete]")
+		}
+		return a.devRuntime(ctx, fs.Arg(0))
 	}
 
-	run, err := a.prepareDev(ctx, *file, sub == "" || sub == "up")
+	dir := a.Dir
+	if project != "" {
+		if *file != "" {
+			return errors.New("-f doesn't go with PROJECT: the copy has its own compose file")
+		}
+		pulled, err := a.pullProject(ctx, project, *into, *fresh)
+		if err != nil {
+			return err
+		}
+		dir = pulled
+	}
+	run, err := a.prepareDev(ctx, dir, *file, sub == "" || sub == "up")
 	if err != nil {
 		return err
 	}
@@ -83,7 +107,7 @@ func (a *App) dev(ctx context.Context, args []string) error {
 		}
 	}
 
-	e, err := a.findEngine(ctx, run.dir, *engineName)
+	e, err := a.chooseEngine(ctx, run.dir, *engineName)
 	if err != nil {
 		return err
 	}
@@ -102,10 +126,20 @@ func (a *App) dev(ctx context.Context, args []string) error {
 
 // prepareDev finds the compose file, writes the override, and (when
 // starting) checks the project's env vars against the local env file.
-func (a *App) prepareDev(ctx context.Context, file string, starting bool) (*devRun, error) {
-	p, err := compose.Find(a.Dir, file)
+func (a *App) prepareDev(ctx context.Context, base, file string, starting bool) (*devRun, error) {
+	p, err := compose.Find(base, file)
 	if err != nil {
 		return nil, err
+	}
+	pulled := fileExists(filepath.Join(filepath.Dir(p), filepath.FromSlash(pulledMarker)))
+	if pulled && starting {
+		parsed, err := compose.Parse(p)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkBuildSources(filepath.Dir(p), parsed); err != nil {
+			return nil, err
+		}
 	}
 	run := &devRun{dir: filepath.Dir(p), files: []string{p}}
 	if file == "" {
@@ -124,8 +158,10 @@ func (a *App) prepareDev(ctx context.Context, file string, starting bool) (*devR
 		_ = os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("# Local only: generated files and your env var values.\n*\n"), 0o644)
 	}
 	run.envPath = filepath.Join(dir, "env")
-	if starting {
-		a.syncEnvNames(ctx, run.envPath)
+	// A copy from a backup has its own .env (and an override that gives
+	// it to every service), so it doesn't need dev's env file.
+	if starting && !pulled {
+		a.syncEnvNames(ctx, run.dir, run.envPath)
 	}
 	opts := compose.DevOptions{}
 	if set, _ := readEnvFile(run.envPath); len(set) > 0 {
@@ -162,11 +198,15 @@ func (a *App) compose(ctx context.Context, e *engine, run *devRun, args ...strin
 		full = append(full, "-f", f)
 	}
 	full = append(full, args...)
-	return a.execute(ctx, ExecRequest{Name: e.Compose[0], Args: full, Dir: run.dir, Stdin: a.In, Stdout: a.Out, Stderr: a.Err})
+	return a.execute(ctx, ExecRequest{Name: e.Compose[0], Args: full, Dir: run.dir, Env: e.Env, Stdin: a.In, Stdout: a.Out, Stderr: a.Err})
 }
 
 func (a *App) devUp(ctx context.Context, e *engine, run *devRun, detach, watch bool) error {
-	a.printf("Running %s with %s.\n", filepath.Base(run.files[0]), e.Name)
+	shown := filepath.Base(run.files[0])
+	if run.dir != a.Dir {
+		shown = relTo(a.Dir, run.files[0])
+	}
+	a.printf("Running %s with %s.\n", shown, e.Name)
 	for _, note := range run.plan.Notes {
 		a.printf("  %s\n", note)
 	}
@@ -215,7 +255,7 @@ func (a *App) printAddresses(ctx context.Context, e *engine, run *devRun) {
 	for _, f := range run.files {
 		args = append(args, "-f", f)
 	}
-	out, err := a.probe(ctx, run.dir, e.Compose[0], append(args, "ps", "--format", "json")...)
+	out, err := a.probeEnv(ctx, run.dir, e.Env, e.Compose[0], append(args, "ps", "--format", "json")...)
 	if err != nil {
 		return
 	}
@@ -265,12 +305,12 @@ func parsePS(out string) [][2]string {
 
 // syncEnvNames compares the linked project's env vars with the local env
 // file. Best effort: signed out, not linked or offline, it says nothing.
-func (a *App) syncEnvNames(ctx context.Context, envPath string) {
+func (a *App) syncEnvNames(ctx context.Context, dir, envPath string) {
 	apiURL, token, err := config.Resolve()
 	if err != nil || token == "" {
 		return
 	}
-	link, err := readLink(a.Dir)
+	link, err := readLink(dir)
 	if err != nil || link == nil {
 		return
 	}

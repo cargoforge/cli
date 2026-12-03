@@ -16,7 +16,9 @@ first time), waits until it's running, and prints its public addresses.
 | --- | --- |
 | `login` / `logout` / `whoami` | Sign in by approving a code in the dashboard (works over SSH) |
 | `up [-f file] [--detach]` | Deploy, and wait for it |
-| `dev [--detach]` / `dev down` / `dev cron NAME` | Run it on this machine with your Docker or Podman, as on CargoForge |
+| `dev [--detach]` / `dev down` / `dev cron NAME` | Run it on this machine, as on CargoForge, with your Docker or Podman or a built-in runtime |
+| `dev PROJECT [--fresh]` | Run a copy of a project that's on CargoForge, data included |
+| `dev runtime [status\|stop\|delete]` | The built-in runtime's VM |
 | `status` | The current deployment and addresses |
 | `logs [service] [-f]` | Logs; `-f` follows them live |
 | `shell [service] [--root]` | A shell in a running service |
@@ -38,6 +40,15 @@ Full docs: https://docs.cargoforge.dev/automate/cli/
   replica, and adds a rebuild watch to each service that builds, then runs
   `compose up` and `compose up --watch`. `cargoforge dev config` prints it.
 
+- **`dev PROJECT`** takes a backup of the project, downloads it into
+  `./PROJECT`, and runs it there; the backup restores each volume into an
+  empty local one on the first start. A later `dev PROJECT` reuses the copy
+  (`--fresh` takes a new backup).
+- **The built-in runtime**: with no engine running, `dev` offers to run the
+  app in a Linux VM it manages with [Lima](https://lima-vm.io) (macOS and
+  Linux). It downloads Lima once, at a pinned version checked against its
+  SHA-256, into `~/.cargoforge`, and runs `docker compose` inside the VM,
+  which shares your home folder and forwards published ports to localhost.
 - **Sign-in** is a device code: `cargoforge login` shows a code and a link,
   you approve it in the dashboard, and the CLI collects a token. It's stored
   in your user config folder (`~/.config/cargoforge/credentials.json`),

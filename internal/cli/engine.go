@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -14,9 +15,11 @@ import (
 
 // ExecRequest is one program the CLI runs (a container engine, for `dev`).
 type ExecRequest struct {
-	Name   string
-	Args   []string
-	Dir    string
+	Name string
+	Args []string
+	Dir  string
+	// Env is added to the CLI's own environment.
+	Env    []string
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
@@ -28,6 +31,9 @@ type ExecRequest struct {
 func runProgram(_ context.Context, r ExecRequest) error {
 	cmd := exec.Command(r.Name, r.Args...)
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = r.Dir, r.Stdin, r.Stdout, r.Stderr
+	if len(r.Env) > 0 {
+		cmd.Env = append(os.Environ(), r.Env...)
+	}
 	return cmd.Run()
 }
 
@@ -53,10 +59,14 @@ func (a *App) lookPath(name string) bool {
 
 // probe runs a short command and returns what it printed.
 func (a *App) probe(ctx context.Context, dir, name string, args ...string) (string, error) {
+	return a.probeEnv(ctx, dir, nil, name, args...)
+}
+
+func (a *App) probeEnv(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
 	var out bytes.Buffer
 	done := make(chan error, 1)
 	go func() {
-		done <- a.execute(ctx, ExecRequest{Name: name, Args: args, Dir: dir, Stdout: &out, Stderr: io.Discard})
+		done <- a.execute(ctx, ExecRequest{Name: name, Args: args, Dir: dir, Env: env, Stdout: &out, Stderr: io.Discard})
 	}()
 	select {
 	case err := <-done:
@@ -76,12 +86,39 @@ type engine struct {
 	Compose []string
 	// Watch: its Compose has `up --watch` (rebuild on change).
 	Watch bool
+	// Env is set for every command it runs (the built-in runtime's LIMA_HOME).
+	Env []string
 }
 
 // engineNames are the engines `dev` looks for, in this order. Docker's CLI
 // covers Docker Desktop, Docker Engine, OrbStack, Colima and Rancher
 // Desktop (dockerd), which all serve the Docker API.
 var engineNames = []string{"docker", "podman", "nerdctl"}
+
+// chooseEngine is the engine `dev` uses: `want` if given ("builtin" for
+// the built-in runtime), else a running engine on this machine, else the
+// built-in runtime: used without asking once it's been set up, offered
+// otherwise.
+func (a *App) chooseEngine(ctx context.Context, dir, want string) (*engine, error) {
+	if strings.EqualFold(want, "builtin") {
+		return a.startBuiltin(ctx, dir)
+	}
+	e, err := a.findEngine(ctx, dir, want)
+	if err == nil || want != "" || builtinSupported() != nil {
+		return e, err
+	}
+	if p, perr := builtinPaths(); perr == nil && fileExists(p.limactl) {
+		return a.startBuiltin(ctx, dir)
+	}
+	if !a.Interactive {
+		return nil, fmt.Errorf("%v\nOr run it in CargoForge's built-in runtime: `cargoforge dev --engine builtin`", err)
+	}
+	a.printf("%v\n", err)
+	if !a.confirm("Run it in CargoForge's built-in runtime instead? It sets up a small Linux VM with Docker, once (about 1 GB)") {
+		return nil, errors.New("no container engine to run the app with")
+	}
+	return a.startBuiltin(ctx, dir)
+}
 
 // findEngine finds a running engine: `want` if given (docker, podman or
 // nerdctl), else the first of engineNames that's installed and running.

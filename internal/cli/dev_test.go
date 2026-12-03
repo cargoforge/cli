@@ -20,6 +20,11 @@ type fakeEngine struct {
 	answers   map[string]string
 	failing   map[string]bool
 	ran       []string
+	// The built-in runtime: limactl's path, the VM status each
+	// `limactl list` reports in turn ("" for no VM), and the env it got.
+	limactl  string
+	statuses []string
+	envs     []string
 }
 
 func newFakeDocker() *fakeEngine {
@@ -44,6 +49,10 @@ func (f *fakeEngine) key(r ExecRequest) string {
 			continue
 		}
 		parts = append(parts, r.Args[i])
+		if r.Args[i] == "--workdir" && i+1 < len(r.Args) {
+			parts = append(parts, "PROJECT")
+			i++
+		}
 	}
 	return strings.Join(parts, " ")
 }
@@ -51,6 +60,20 @@ func (f *fakeEngine) key(r ExecRequest) string {
 func (f *fakeEngine) exec(_ context.Context, r ExecRequest) error {
 	k := f.key(r)
 	f.ran = append(f.ran, k)
+	f.envs = append(f.envs, r.Env...)
+	if f.limactl != "" && k == f.limactl+" list --json" && r.Stdout != nil {
+		status := ""
+		if len(f.statuses) > 0 {
+			status, f.statuses = f.statuses[0], f.statuses[1:]
+			if len(f.statuses) == 0 {
+				f.statuses = []string{status}
+			}
+		}
+		if status != "" {
+			_, _ = io.WriteString(r.Stdout, `{"name":"other","status":"Running"}`+"\n"+`{"name":"cargoforge","status":"`+status+`"}`+"\n")
+		}
+		return nil
+	}
 	if f.failing[k] {
 		return errors.New("exit status 1")
 	}
@@ -81,6 +104,7 @@ func devApp(t *testing.T, dir string, f *fakeEngine, args ...string) *run {
 	t.Setenv("CARGOFORGE_CONFIG_DIR", t.TempDir())
 	t.Setenv("CARGOFORGE_TOKEN", "")
 	t.Setenv("CARGOFORGE_ENGINE", "")
+	t.Setenv("CARGOFORGE_HOME", t.TempDir())
 	r := &run{}
 	app := &App{
 		Out: &r.out, Err: &r.err, In: strings.NewReader(""), Dir: dir,
