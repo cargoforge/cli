@@ -4,7 +4,7 @@ The command-line tool for [CargoForge](https://cargoforge.dev): deploy a
 `docker-compose.yml` from your terminal, follow its logs, open a shell in it.
 
 ```sh
-curl -fsSL https://cargoforge.dev/install.sh | sh   # or: go install github.com/cargoforge/cli/cmd/cargoforge@latest
+curl -fsSL https://cargoforge.dev/install.sh | sh   # or, with Go 1.24+: go install github.com/cargoforge/cli/cmd/cargoforge@latest
 cargoforge login
 cd my-app && cargoforge up
 ```
@@ -51,5 +51,10 @@ go build -o cargoforge ./cmd/cargoforge
 CARGOFORGE_API_URL=http://localhost:8000 ./cargoforge login
 ```
 
-Releases: push a tag like `v1.2.3`; the release workflow builds every
-platform with GoReleaser.
+Releases: a tag like `v1.2.3` (the version in `VERSION`) makes the release
+workflow build every platform with GoReleaser. They're published from
+CargoForge's main repository, so changes made here directly are replaced.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

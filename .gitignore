@@ -1,0 +1,4 @@
+# Build output (GoReleaser, scripts/build-cli.sh) and a local `go build`.
+/dist/
+/cargoforge
+/cargoforge.exe
