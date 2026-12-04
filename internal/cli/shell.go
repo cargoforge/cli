@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 
@@ -82,6 +83,7 @@ func runShell(ctx context.Context, url string, stdin io.Reader, stdout, stderr i
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: api.Transport},
 		HTTPHeader: map[string][]string{"User-Agent": {api.UserAgent()}},
 	})
 	if err != nil {

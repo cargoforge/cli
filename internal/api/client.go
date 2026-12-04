@@ -30,7 +30,7 @@ func New(baseURL, token string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		Token:   token,
-		HTTP:    &http.Client{Timeout: 60 * time.Second},
+		HTTP:    &http.Client{Timeout: 60 * time.Second, Transport: Transport},
 	}
 }
 
@@ -160,7 +160,7 @@ func (c *Client) Stream(ctx context.Context, path string) (*http.Response, error
 	}
 	req.Header.Set("User-Agent", UserAgent())
 	req.Header.Set("Accept", "text/event-stream")
-	resp, err := (&http.Client{}).Do(req)
+	resp, err := (&http.Client{Transport: Transport}).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't reach %s: %w", c.BaseURL, err)
 	}

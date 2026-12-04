@@ -222,7 +222,7 @@ func putFile(ctx context.Context, url, path string, size int64) error {
 	}
 	req.ContentLength = size
 	req.Header.Set("Content-Type", "application/gzip")
-	resp, err := (&http.Client{Timeout: 30 * time.Minute}).Do(req)
+	resp, err := (&http.Client{Timeout: 30 * time.Minute, Transport: api.Transport}).Do(req)
 	if err != nil {
 		return fmt.Errorf("uploading the build context failed: %w", err)
 	}
