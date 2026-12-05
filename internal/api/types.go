@@ -61,6 +61,18 @@ type Validation struct {
 	Valid   bool     `json:"valid"`
 	Errors  []string `json:"errors"`
 	Notices []string `json:"notices"`
+	// Compared with the live version; nil before the first deploy or on an
+	// older server.
+	Changes *ComposeChanges `json:"changes"`
+}
+
+// ComposeChanges is what a new compose file changes for the data of the
+// version that's live (backend app/services/compose/changes.py).
+type ComposeChanges struct {
+	AgainstVersion  int      `json:"against_version"`
+	ServicesAdded   []string `json:"services_added"`
+	ServicesRemoved []string `json:"services_removed"`
+	VolumeWarnings  []string `json:"volume_warnings"`
 }
 
 type ComposeRead struct {

@@ -526,3 +526,28 @@ func TestAnUnknownCommandSuggestsHelp(t *testing.T) {
 		t.Errorf("exit %d, err %q", r.code, r.err.String())
 	}
 }
+
+func TestUpWarnsWhenTheNewFileLeavesDataBehind(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	writeFile(t, dir, "compose.yaml", "services:\n  db:\n    image: postgres:16\n")
+	f.project()
+	f.json("POST /projects/"+projectID+"/deployments/validate", 200, map[string]any{
+		"valid": true, "errors": []string{}, "notices": []string{},
+		"changes": map[string]any{
+			"against_version": 2, "services_added": []string{}, "services_removed": []string{},
+			"volume_warnings": []string{"Volume 'pg' of service 'db' looks renamed to 'pgdata'."},
+		},
+	})
+	f.json("POST /projects/"+projectID+"/deployments", 201, map[string]any{"id": deploymentID, "version": 3})
+	f.deployment("running")
+	f.json("GET /projects/"+projectID+"/endpoints", 200, []map[string]any{})
+
+	r := testApp(t, dir, "", "up")
+
+	if !strings.Contains(r.out.String(), "Warning: Volume 'pg' of service 'db' looks renamed to 'pgdata'.") {
+		t.Errorf("output lacks the warning:\n%s\n%s", r.out.String(), r.err.String())
+	}
+}

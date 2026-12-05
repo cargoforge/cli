@@ -131,6 +131,11 @@ func (a *App) deployImages(ctx context.Context, client *api.Client, project *api
 	for _, notice := range check.Notices {
 		a.printf("Note: %s\n", notice)
 	}
+	if check.Changes != nil {
+		for _, warning := range check.Changes.VolumeWarnings {
+			a.printf("Warning: %s\n", warning)
+		}
+	}
 	if !check.Valid {
 		return errors.New(strings.Join(check.Errors, "\n"))
 	}
