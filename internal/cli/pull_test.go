@@ -305,7 +305,7 @@ func TestDevBuiltinInstallsLimaCreatesTheVMAndRunsComposeInIt(t *testing.T) {
 		t.Fatalf("limactl wasn't unpacked to %s", f.limactl)
 	}
 	template, err := os.ReadFile(filepath.Join(cfHome, "cargoforge.yaml"))
-	if err != nil || !strings.Contains(string(template), "base: template:docker") || !strings.Contains(string(template), "writable: true") {
+	if err != nil || !strings.Contains(string(template), "base: template:docker-rootful") || !strings.Contains(string(template), "writable: true") {
 		t.Errorf("template: %q %v", template, err)
 	}
 	limactl := f.limactl
@@ -415,5 +415,65 @@ func TestDevRuntimeStatusBeforeSetup(t *testing.T) {
 	r := devApp(t, dir, newFakeDocker(), "runtime")
 	if r.code != 0 || !strings.Contains(r.out.String(), "isn't set up") {
 		t.Errorf("exit %d: %s%s", r.code, r.out.String(), r.err.String())
+	}
+}
+
+func TestDevBuiltinReplacesTheRootlessVM(t *testing.T) {
+	project, cfHome := builtinSetup(t)
+	t.Setenv("CARGOFORGE_HOME", "")
+	t.Setenv("CARGOFORGE_TOKEN", "")
+	t.Setenv("CARGOFORGE_CONFIG_DIR", t.TempDir())
+	old := filepath.Join(cfHome, "lima", limaInstance)
+	writeFile(t, old, "lima.yaml", "minimumLimaVersion: 2.0.0\nbase: template:docker\nmounts:\n- location: \"~\"\n")
+
+	// Nobody to ask: it carries on with the old VM and says how to replace it.
+	f := builtinEngine(cfHome, "Running")
+	r := &run{}
+	app := &App{Out: &r.out, Err: &r.err, In: strings.NewReader(""), Dir: project, Exec: f.exec, LookPath: f.lookPath}
+	if code := app.Run(context.Background(), []string{"dev", "--engine", "builtin", "--detach"}); code != 0 {
+		t.Fatalf("exit %d: %s%s", code, r.out.String(), r.err.String())
+	}
+	if !strings.Contains(r.out.String(), "`cargoforge dev runtime delete`") || f.didRun(f.limactl+" delete --force cargoforge") {
+		t.Errorf("out %s\nran %q", r.out.String(), f.ran)
+	}
+
+	// Someone says yes: it's deleted and created again from the new template.
+	f = builtinEngine(cfHome, "Running")
+	r = &run{}
+	app = &App{Out: &r.out, Err: &r.err, In: strings.NewReader("y\n"), Interactive: true, Dir: project, Exec: f.exec, LookPath: f.lookPath}
+	if code := app.Run(context.Background(), []string{"dev", "--engine", "builtin", "--detach"}); code != 0 {
+		t.Fatalf("exit %d: %s%s", code, r.out.String(), r.err.String())
+	}
+	if !f.didRun(f.limactl+" delete --force cargoforge") || !f.didRun(f.limactl+" --tty=false start --name=cargoforge "+filepath.Join(cfHome, "cargoforge.yaml")) {
+		t.Errorf("ran %q", f.ran)
+	}
+
+	// A VM from the current template isn't touched.
+	writeFile(t, old, "lima.yaml", limaTemplate)
+	f = builtinEngine(cfHome, "Running")
+	r = &run{}
+	app = &App{Out: &r.out, Err: &r.err, In: strings.NewReader("y\n"), Interactive: true, Dir: project, Exec: f.exec, LookPath: f.lookPath}
+	if code := app.Run(context.Background(), []string{"dev", "--engine", "builtin", "--detach"}); code != 0 || strings.Contains(r.out.String(), "rootless") {
+		t.Errorf("exit %d: %s", code, r.out.String())
+	}
+}
+
+func TestDevBuiltinExplainsARefusedChown(t *testing.T) {
+	project, cfHome := builtinSetup(t)
+	t.Setenv("CARGOFORGE_HOME", "")
+	t.Setenv("CARGOFORGE_TOKEN", "")
+	t.Setenv("CARGOFORGE_CONFIG_DIR", t.TempDir())
+	f := builtinEngine(cfHome, "Running")
+	compose := f.limactl + " shell --workdir PROJECT cargoforge docker compose "
+	f.failing[compose+"up --detach --build --remove-orphans"] = true
+	f.answers[compose+"ps --all --format json"] = `{"Service":"data-init","State":"exited","ExitCode":1}` + "\n"
+	f.answers[compose+"logs --no-color --no-log-prefix --tail 30 data-init"] = "chown: changing ownership of '/data': Operation not permitted\n"
+	r := &run{}
+	app := &App{Out: &r.out, Err: &r.err, In: strings.NewReader(""), Dir: project, Exec: f.exec, LookPath: f.lookPath}
+	if code := app.Run(context.Background(), []string{"dev", "--engine", "builtin", "--detach"}); code == 0 {
+		t.Fatal("up failed, so dev should fail")
+	}
+	if !strings.Contains(r.out.String(), "chown to anyone else is refused") {
+		t.Errorf("out %s\nran %q", r.out.String(), f.ran)
 	}
 }

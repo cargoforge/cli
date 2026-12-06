@@ -88,6 +88,8 @@ type engine struct {
 	Watch bool
 	// Env is set for every command it runs (the built-in runtime's LIMA_HOME).
 	Env []string
+	// Builtin: it's CargoForge's built-in runtime (a Lima VM).
+	Builtin bool
 }
 
 // engineNames are the engines `dev` looks for, in this order. Docker's CLI

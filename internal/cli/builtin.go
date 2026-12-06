@@ -42,12 +42,20 @@ var limaSHA256 = map[string]string{
 	"lima-2.2.0-Linux-x86_64.tar.gz":  "a0ea1ccf6b7335a900adb5f8d2b8384457965fecb1ba72f09b4e3e46d12f424a",
 }
 
-// limaTemplate is the VM: Lima's own rootless-Docker template, with the
-// home folder writable (the template mounts it read-only) and file change
-// events passed through, so Compose's watch sees a save on the host.
+// limaTemplate is the VM: Lima's own Docker template, with the home folder
+// writable (the template mounts it read-only) and file change events passed
+// through, so Compose's watch sees a save on the host.
+//
+// Docker runs as root in the VM (docker-rootful), not rootless. The home
+// folder is shared over 9p (QEMU) or virtiofs (macOS), served by a process
+// running as you, so a file there can only belong to you. Lima gives the VM's
+// user your uid, so with rootful Docker a container's uid 1000 is your uid
+// 1000 and `chown 1000:1000 ./data` works, as it does with Docker on Linux.
+// Rootless Docker maps container uids into a subuid range, and chown to any
+// of them is refused. The VM is the isolation boundary either way.
 const limaTemplate = `# CargoForge's built-in runtime for ` + "`cargoforge dev`" + `. Written by the CLI.
 minimumLimaVersion: 2.0.0
-base: template:docker
+base: template:docker-rootful
 mounts:
 - location: "~"
   writable: true
@@ -305,6 +313,19 @@ func (a *App) startBuiltin(ctx context.Context, dir string) (*engine, error) {
 	run := func(args ...string) error {
 		return a.execute(ctx, ExecRequest{Name: p.limactl, Args: args, Env: p.env, Stdout: a.Out, Stderr: a.Err})
 	}
+	if status != "" && builtinOutdated(p) {
+		if a.Interactive && strings.EqualFold(a.readLine(
+			"The built-in runtime's VM runs Docker rootless, from an earlier cargoforge, so containers can't chown files in your folders.\n"+
+				"Recreate it with Docker running as root in the VM? This deletes its containers and volumes. [y/N] "), "y") {
+			if err := run("delete", "--force", limaInstance); err != nil {
+				return nil, errors.New("couldn't delete the built-in runtime's VM (see above)")
+			}
+			status = ""
+		} else {
+			a.printf("Note: the built-in runtime's VM is from an earlier cargoforge (rootless Docker), so containers can't chown files in your folders.\n" +
+				"`cargoforge dev runtime delete` removes it, with its containers and volumes, and the next `cargoforge dev` creates the new one.\n")
+		}
+	}
 	switch status {
 	case "Running":
 	case "":
@@ -329,10 +350,27 @@ func (a *App) startBuiltin(ctx context.Context, dir string) (*engine, error) {
 		Name:    "CargoForge's built-in runtime",
 		Compose: []string{p.limactl, "shell", "--workdir", dir, limaInstance, "docker", "compose"},
 		Env:     p.env,
+		Builtin: true,
 	}
 	help, _ := a.probeEnv(ctx, dir, e.Env, e.Compose[0], append(e.Compose[1:], "up", "--help")...)
 	e.Watch = strings.Contains(help, "--watch")
 	return e, nil
+}
+
+// builtinOutdated says whether the VM was created from the rootless-Docker
+// template that cargoforge used before (Lima keeps the file it was started
+// with as lima.yaml).
+func builtinOutdated(p *limaPaths) bool {
+	data, err := os.ReadFile(filepath.Join(p.home, limaInstance, "lima.yaml"))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) == "base: template:docker" {
+			return true
+		}
+	}
+	return false
 }
 
 // checkUnderHome: the VM sees only the home folder, so a project elsewhere

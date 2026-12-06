@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -137,11 +138,15 @@ func (a *App) explainFailure(ctx context.Context, e *engine, run *devRun) {
 		return
 	}
 	failed := failedServices(parsePSStates(out))
+	chownRefused := false
 	for _, s := range failed {
 		logs, _ := a.probeEnv(ctx, run.dir, e.Env, e.Compose[0],
 			append(append([]string{}, base...), "logs", "--no-color", "--no-log-prefix", "--tail", strconv.Itoa(failedLogLines), s.Service)...)
 		a.printf("\n%s exited with code %d. Its last lines:\n", s.Service, s.ExitCode)
 		logs = strings.TrimRight(logs, "\n")
+		if strings.Contains(logs, "chown") && strings.Contains(logs, "Operation not permitted") {
+			chownRefused = true
+		}
 		if logs == "" {
 			a.printf("  (it printed nothing)\n")
 		}
@@ -151,9 +156,17 @@ func (a *App) explainFailure(ctx context.Context, e *engine, run *devRun) {
 			}
 		}
 	}
+	if chownRefused && e.Builtin {
+		a.printf("\nIn the built-in runtime, files in your folders always belong to you (uid %s), so chown to anyone else is refused. "+
+			"Run the service as your own user, or keep the data in a named volume.\n", hostUID())
+	}
 	if len(failed) > 0 {
 		a.printf("\nAll of it: `cargoforge dev logs %s`. Every service's state: `cargoforge dev ps`.\n", failed[0].Service)
 	} else {
 		a.printf("\nSee what each service printed with `cargoforge dev logs`, and their states with `cargoforge dev ps`.\n")
 	}
 }
+
+// hostUID is this user's uid, which files shared into the built-in runtime
+// belong to.
+func hostUID() string { return strconv.Itoa(os.Getuid()) }
