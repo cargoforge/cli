@@ -427,7 +427,7 @@ func TestDevUpShowsTheFailedServicesLogs(t *testing.T) {
 	f.failing["docker compose up --detach --build --remove-orphans"] = true
 	f.answers["docker compose ps --all --format json"] = `{"Service":"data-init","Name":"chron-data-init-1","State":"exited","ExitCode":1}` + "\n" +
 		`{"Service":"migrate","Name":"chron-migrate-1","State":"created","ExitCode":0}` + "\n"
-	f.answers["docker compose logs --no-color --no-log-prefix --tail 30 data-init"] = "Traceback (most recent call last):\nPermissionError: [Errno 13] /data\n"
+	f.answers["docker compose logs --no-color --no-log-prefix --tail 300 data-init"] = "Traceback (most recent call last):\nPermissionError: [Errno 13] /data\n"
 	r := devApp(t, dir, f)
 	if r.code == 0 {
 		t.Fatal("up failed, so dev should fail")
@@ -514,5 +514,27 @@ func TestDevEnvPull(t *testing.T) {
 	_ = app.Run(context.Background(), []string{"dev", "env", "pull"})
 	if !strings.Contains(r.out.String(), "already names all 3") {
 		t.Errorf("second pull: %s", r.out.String())
+	}
+}
+
+func TestTailWithError(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("INFO starting\nTraceback (most recent call last):\n  File \"x.py\"\n")
+	b.WriteString("sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) database is locked\n[SQL: \n")
+	for i := 0; i < 40; i++ {
+		b.WriteString("    col TEXT,\n")
+	}
+	b.WriteString(")]\n(Background on this error at: https://sqlalche.me/e/21/e3q8)\n")
+	lines, earlier := tailWithError(b.String(), 30)
+	if len(lines) != 30 || earlier != "sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) database is locked" {
+		t.Errorf("earlier %q, %d lines", earlier, len(lines))
+	}
+	// The error is in the tail already: nothing added.
+	if _, earlier := tailWithError("a\nb\nPermissionError: [Errno 13] /data\n", 2); earlier != "" {
+		t.Errorf("earlier %q", earlier)
+	}
+	// Short logs come back whole.
+	if lines, _ := tailWithError("a\nb\n", 30); len(lines) != 2 {
+		t.Errorf("lines %q", lines)
 	}
 }

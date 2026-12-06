@@ -106,3 +106,33 @@ func TestFindPrefersComposeYaml(t *testing.T) {
 		t.Error("expected an error in an empty folder")
 	}
 }
+
+func TestParseFollowsAliases(t *testing.T) {
+	dir := t.TempDir()
+	p := write(t, dir, "compose.yaml", `
+x-build: &build
+  context: .
+  dockerfile: backend/Dockerfile
+  target: runtime
+x-env-files: &envs
+  - .env
+services:
+  curator:
+    build: *build
+    env_file: *envs
+  tests:
+    build:
+      <<: *build
+      target: test
+`)
+	f, err := Parse(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Builds) != 2 || f.Builds[0].Dockerfile != "backend/Dockerfile" || f.Builds[1].Dockerfile != "backend/Dockerfile" {
+		t.Errorf("builds %+v", f.Builds)
+	}
+	if len(f.Referenced) != 1 || f.Referenced[0].Path != ".env" {
+		t.Errorf("referenced %+v", f.Referenced)
+	}
+}

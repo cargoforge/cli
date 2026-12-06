@@ -17,6 +17,36 @@ import (
 // How many log lines `dev up` shows for a service that failed to start.
 const failedLogLines = 30
 
+// failedLogScan is how far back explainFailure looks for the error itself
+// when the last lines don't name it (a Python traceback ends with the SQL
+// it ran, after the exception line).
+const failedLogScan = 300
+
+// errorLine looks like the line that names an error: an exception
+// ("sqlalchemy.exc.OperationalError: ..."), "Error: ...", "FATAL: ...".
+var errorLine = regexp.MustCompile(`^\s*([\w.]*(Error|Exception)|ERROR|FATAL|panic)\b[^\n]*:`)
+
+// tailWithError is the last n lines of logs, with the latest line before
+// them that names the error when none of them does.
+func tailWithError(logs string, n int) (lines []string, earlier string) {
+	all := strings.Split(strings.TrimRight(logs, "\n"), "\n")
+	if len(all) <= n {
+		return all, ""
+	}
+	tail, before := all[len(all)-n:], all[:len(all)-n]
+	for _, l := range tail {
+		if errorLine.MatchString(l) {
+			return tail, ""
+		}
+	}
+	for i := len(before) - 1; i >= 0; i-- {
+		if errorLine.MatchString(before[i]) {
+			return tail, strings.TrimSpace(before[i])
+		}
+	}
+	return tail, ""
+}
+
 // devLogArgs builds `compose logs` arguments. Compose shows the logs of
 // stopped and exited containers too, so a one-shot that failed is covered.
 func devLogArgs(services []string, follow bool, tail string, timestamps bool) []string {
@@ -141,7 +171,7 @@ func (a *App) explainFailure(ctx context.Context, e *engine, run *devRun) {
 	chownRefused := false
 	for _, s := range failed {
 		logs, _ := a.probeEnv(ctx, run.dir, e.Env, e.Compose[0],
-			append(append([]string{}, base...), "logs", "--no-color", "--no-log-prefix", "--tail", strconv.Itoa(failedLogLines), s.Service)...)
+			append(append([]string{}, base...), "logs", "--no-color", "--no-log-prefix", "--tail", strconv.Itoa(failedLogScan), s.Service)...)
 		a.printf("\n%s exited with code %d. Its last lines:\n", s.Service, s.ExitCode)
 		logs = strings.TrimRight(logs, "\n")
 		if strings.Contains(logs, "chown") && strings.Contains(logs, "Operation not permitted") {
@@ -149,11 +179,14 @@ func (a *App) explainFailure(ctx context.Context, e *engine, run *devRun) {
 		}
 		if logs == "" {
 			a.printf("  (it printed nothing)\n")
+			continue
 		}
-		for _, line := range strings.Split(logs, "\n") {
-			if logs != "" {
-				a.printf("  %s\n", line)
-			}
+		lines, earlier := tailWithError(logs, failedLogLines)
+		if earlier != "" {
+			a.printf("  %s\n  ...\n", earlier)
+		}
+		for _, line := range lines {
+			a.printf("  %s\n", line)
 		}
 	}
 	if chownRefused && e.Builtin {

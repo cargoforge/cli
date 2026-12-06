@@ -476,7 +476,7 @@ func TestDevBuiltinExplainsARefusedChown(t *testing.T) {
 	compose := f.limactl + " shell --workdir PROJECT cargoforge docker compose "
 	f.failing[compose+"up --detach --build --remove-orphans"] = true
 	f.answers[compose+"ps --all --format json"] = `{"Service":"data-init","State":"exited","ExitCode":1}` + "\n"
-	f.answers[compose+"logs --no-color --no-log-prefix --tail 30 data-init"] = "chown: changing ownership of '/data': Operation not permitted\n"
+	f.answers[compose+"logs --no-color --no-log-prefix --tail 300 data-init"] = "chown: changing ownership of '/data': Operation not permitted\n"
 	r := &run{}
 	app := &App{Out: &r.out, Err: &r.err, In: strings.NewReader(""), Dir: project, Exec: f.exec, LookPath: f.lookPath}
 	if code := app.Run(context.Background(), []string{"dev", "--engine", "builtin", "--detach"}); code == 0 {

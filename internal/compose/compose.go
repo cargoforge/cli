@@ -140,7 +140,16 @@ func Parse(p string) (*File, error) {
 	return f, nil
 }
 
+// deref follows YAML aliases (`build: *desk-build`) to the node they name.
+func deref(node *yaml.Node) *yaml.Node {
+	for node != nil && node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
+	}
+	return node
+}
+
 func parseBuild(service string, node *yaml.Node) (*Build, error) {
+	node = deref(node)
 	switch node.Kind {
 	case 0:
 		return nil, nil
@@ -177,6 +186,7 @@ func checkBuild(b *Build) (*Build, error) {
 func parseEnvFile(node *yaml.Node) []Reference {
 	var refs []Reference
 	add := func(n *yaml.Node) {
+		n = deref(n)
 		switch n.Kind {
 		case yaml.ScalarNode:
 			refs = append(refs, Reference{Path: n.Value, Required: true})
@@ -190,6 +200,7 @@ func parseEnvFile(node *yaml.Node) []Reference {
 			}
 		}
 	}
+	node = deref(node)
 	switch node.Kind {
 	case yaml.ScalarNode, yaml.MappingNode:
 		add(node)
