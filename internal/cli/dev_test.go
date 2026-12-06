@@ -375,3 +375,81 @@ func TestParsePSReadsAJSONArray(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+const initCompose = `
+services:
+  data-init:
+    build: .
+    restart: "no"
+  migrate:
+    image: app
+    depends_on:
+      data-init:
+        condition: service_completed_successfully
+  web-api:
+    image: app
+  api:
+    image: app
+`
+
+func TestDevLogs(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "docker-compose.yml", initCompose)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"logs"}, "docker compose logs"},
+		{[]string{"logs", "migrate"}, "docker compose logs migrate"},
+		{[]string{"logs", "migrate", "-f"}, "docker compose logs --follow migrate"},
+		{[]string{"logs", "-f", "--tail", "50", "migrate", "api"}, "docker compose logs --follow --tail 50 migrate api"},
+		{[]string{"logs", "chron-migrate-1", "--tail=5"}, "docker compose logs --tail 5 migrate"},
+		{[]string{"logs", "chron-web-api-1"}, "docker compose logs web-api"},
+		{[]string{"logs", "chron_data-init_1"}, "docker compose logs data-init"},
+		{[]string{"ps"}, "docker compose ps --all"},
+	} {
+		f := newFakeDocker()
+		r := devApp(t, dir, f, c.args...)
+		if r.code != 0 || !f.didRun(c.want) {
+			t.Errorf("dev %v: exit %d %s; ran %q, want %q", c.args, r.code, r.err.String(), f.ran, c.want)
+		}
+	}
+	r := devApp(t, dir, newFakeDocker(), "logs", "nope")
+	if r.code == 0 || !strings.Contains(r.err.String(), `no service "nope"`) {
+		t.Errorf("unknown service: exit %d %s", r.code, r.err.String())
+	}
+}
+
+func TestDevUpShowsTheFailedServicesLogs(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "docker-compose.yml", initCompose)
+	f := newFakeDocker()
+	f.failing["docker compose up --detach --build --remove-orphans"] = true
+	f.answers["docker compose ps --all --format json"] = `{"Service":"data-init","Name":"chron-data-init-1","State":"exited","ExitCode":1}` + "\n" +
+		`{"Service":"migrate","Name":"chron-migrate-1","State":"created","ExitCode":0}` + "\n"
+	f.answers["docker compose logs --no-color --no-log-prefix --tail 30 data-init"] = "Traceback (most recent call last):\nPermissionError: [Errno 13] /data\n"
+	r := devApp(t, dir, f)
+	if r.code == 0 {
+		t.Fatal("up failed, so dev should fail")
+	}
+	out := r.out.String()
+	for _, s := range []string{
+		"data-init exited with code 1. Its last lines:\n",
+		"  PermissionError: [Errno 13] /data\n",
+		"`cargoforge dev logs data-init`",
+	} {
+		if !strings.Contains(out, s) {
+			t.Errorf("output lacks %q:\n%s", s, out)
+		}
+	}
+	if strings.Contains(out, "migrate exited") {
+		t.Errorf("migrate never started; nothing to show:\n%s", out)
+	}
+}
+
+func TestInterspersed(t *testing.T) {
+	got := interspersed([]string{"web", "--tail", "5", "-x", "api", "--", "-odd"}, map[string]bool{"tail": true})
+	if strings.Join(got, " ") != "--tail 5 -x web api -odd" {
+		t.Errorf("got %q", got)
+	}
+}

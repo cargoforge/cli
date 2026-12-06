@@ -30,6 +30,8 @@ var overrideNames = []string{"compose.override.yaml", "compose.override.yml", "d
 
 const devUsage = `dev [-f compose.yml] [--engine docker|podman|nerdctl|builtin] [--detach] [--no-watch]
        cargoforge dev PROJECT [--fresh] [--dir DIR]   run a copy of a project that's on CargoForge
+       cargoforge dev logs [SERVICE...] [-f] [--tail N]   what the local services printed
+       cargoforge dev ps                   each local service's state and exit code
        cargoforge dev down [--volumes]     stop and remove the local app
        cargoforge dev cron NAME            run a scheduled service once
        cargoforge dev config               print the generated compose override
@@ -48,12 +50,26 @@ func (a *App) dev(ctx context.Context, args []string) error {
 	sub, project := "", ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		switch args[0] {
-		case "up", "down", "cron", "config", "runtime":
+		case "up", "down", "cron", "config", "runtime", "logs", "ps":
 			sub = args[0]
 		default:
 			project = args[0]
 		}
 		args = args[1:]
+	}
+	if sub == "logs" {
+		// `-f` means follow here, as in `docker compose logs -f`.
+		args = interspersed(args, map[string]bool{"tail": true, "engine": true, "file": true})
+		for i, arg := range args {
+			if arg == "-f" || arg == "--f" {
+				args[i] = "--follow"
+			}
+		}
+		for i, arg := range args {
+			if arg == "--file" || strings.HasPrefix(arg, "--file=") {
+				args[i] = "-f" + strings.TrimPrefix(arg, "--file")
+			}
+		}
 	}
 	fs := a.flags(devUsage, "dev")
 	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
@@ -63,11 +79,16 @@ func (a *App) dev(ctx context.Context, args []string) error {
 	detach := fs.Bool("detach", false, "start it in the background")
 	noWatch := fs.Bool("no-watch", false, "don't rebuild a service when its files change")
 	volumes := fs.Bool("volumes", false, "with down: also delete the app's volumes")
+	follow := fs.Bool("follow", false, "with logs: keep printing new lines")
+	fs.BoolVar(follow, "F", false, "with logs: same as --follow")
+	tail := fs.String("tail", "", "with logs: only the last N lines of each service")
+	timestamps := fs.Bool("timestamps", false, "with logs: show when each line was printed")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	switch sub {
-	case "", "up", "down", "config":
+	case "logs":
+	case "", "up", "down", "config", "ps":
 		if fs.NArg() > 0 {
 			return errors.New("usage: cargoforge " + devUsage)
 		}
@@ -97,6 +118,16 @@ func (a *App) dev(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	var services []string
+	if sub == "logs" {
+		parsed, err := compose.Parse(run.files[0])
+		if err != nil {
+			return err
+		}
+		if services, err = resolveServices(fs.Args(), parsed.Services); err != nil {
+			return err
+		}
+	}
 	if sub == "config" {
 		_, err := a.Out.Write(run.plan.Override)
 		return err
@@ -120,6 +151,10 @@ func (a *App) dev(ctx context.Context, args []string) error {
 		return a.compose(ctx, e, run, downArgs...)
 	case "cron":
 		return a.compose(ctx, e, run, "--profile", compose.CronProfile, "run", "--rm", fs.Arg(0))
+	case "logs":
+		return a.compose(ctx, e, run, devLogArgs(services, *follow, *tail, *timestamps)...)
+	case "ps":
+		return a.compose(ctx, e, run, "ps", "--all")
 	}
 	return a.devUp(ctx, e, run, *detach, !*noWatch)
 }
@@ -217,11 +252,12 @@ func (a *App) devUp(ctx context.Context, e *engine, run *devRun, detach, watch b
 		if ctx.Err() != nil {
 			return nil
 		}
+		a.explainFailure(ctx, e, run)
 		return fmt.Errorf("%s couldn't start the app (see above)", e.Name)
 	}
 	a.printAddresses(ctx, e, run)
 	if detach {
-		a.printf("Running in the background. `cargoforge dev down` stops it.\n")
+		a.printf("Running in the background. `cargoforge dev logs -f` follows its output; `cargoforge dev down` stops it.\n")
 		return nil
 	}
 	if watch && e.Watch && len(run.plan.Watched) > 0 {

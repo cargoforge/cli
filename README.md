@@ -17,6 +17,7 @@ first time), waits until it's running, and prints its public addresses.
 | `login` / `logout` / `whoami` | Sign in by approving a code in the dashboard (works over SSH) |
 | `up [-f file] [--detach]` | Deploy, and wait for it |
 | `dev [--detach]` / `dev down` / `dev cron NAME` | Run it on this machine, as on CargoForge, with your Docker or Podman or a built-in runtime |
+| `dev logs [service] [-f]` / `dev ps` | The local app's logs (exited services too) and states, with any engine |
 | `dev PROJECT [--fresh]` | Run a copy of a project that's on CargoForge, data included |
 | `dev runtime [status\|stop\|delete]` | The built-in runtime's VM |
 | `status` | The current deployment and addresses |
