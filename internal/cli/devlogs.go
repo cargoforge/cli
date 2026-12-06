@@ -158,7 +158,8 @@ func (a *App) explainFailure(ctx context.Context, e *engine, run *devRun) {
 	}
 	if chownRefused && e.Builtin {
 		a.printf("\nIn the built-in runtime, files in your folders always belong to you (uid %s), so chown to anyone else is refused. "+
-			"Run the service as your own user, or keep the data in a named volume.\n", hostUID())
+			"Run the service as your own user, or keep the data in a named volume. "+
+			"If it already chowns to uid %s, the VM may predate that: `cargoforge dev runtime delete`, then run dev again.\n", hostUID(), hostUID())
 	}
 	if len(failed) > 0 {
 		a.printf("\nAll of it: `cargoforge dev logs %s`. Every service's state: `cargoforge dev ps`.\n", failed[0].Service)

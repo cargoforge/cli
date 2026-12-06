@@ -448,6 +448,15 @@ func TestDevBuiltinReplacesTheRootlessVM(t *testing.T) {
 		t.Errorf("ran %q", f.ran)
 	}
 
+	// Lima 2 embeds the template: the rootless setup script gives it away.
+	writeFile(t, old, "lima.yaml", "provision:\n- mode: user\n  script: |\n    dockerd-rootless-setuptool.sh install\n")
+	f = builtinEngine(cfHome, "Running")
+	r = &run{}
+	app = &App{Out: &r.out, Err: &r.err, In: strings.NewReader(""), Dir: project, Exec: f.exec, LookPath: f.lookPath}
+	if code := app.Run(context.Background(), []string{"dev", "--engine", "builtin", "--detach"}); code != 0 || !strings.Contains(r.out.String(), "`cargoforge dev runtime delete`") {
+		t.Errorf("embedded template: exit %d: %s", code, r.out.String())
+	}
+
 	// A VM from the current template isn't touched.
 	writeFile(t, old, "lima.yaml", limaTemplate)
 	f = builtinEngine(cfHome, "Running")

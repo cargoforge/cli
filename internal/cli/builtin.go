@@ -358,14 +358,20 @@ func (a *App) startBuiltin(ctx context.Context, dir string) (*engine, error) {
 }
 
 // builtinOutdated says whether the VM was created from the rootless-Docker
-// template that cargoforge used before (Lima keeps the file it was started
-// with as lima.yaml).
+// template that cargoforge used before. Lima keeps the VM's config as
+// lima.yaml; Lima 2 embeds the base template in it when it creates the VM,
+// so the rootless template shows as its setup script rather than a `base:`
+// line.
 func builtinOutdated(p *limaPaths) bool {
 	data, err := os.ReadFile(filepath.Join(p.home, limaInstance, "lima.yaml"))
 	if err != nil {
 		return false
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	text := string(data)
+	if strings.Contains(text, "dockerd-rootless") || strings.Contains(text, "/run/user/{{.UID}}/docker.sock") {
+		return true
+	}
+	for _, line := range strings.Split(text, "\n") {
 		if strings.TrimSpace(line) == "base: template:docker" {
 			return true
 		}
