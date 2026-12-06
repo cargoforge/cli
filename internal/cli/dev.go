@@ -32,6 +32,11 @@ const devUsage = `dev [-f compose.yml] [--engine docker|podman|nerdctl|builtin] 
        cargoforge dev PROJECT [--fresh] [--dir DIR]   run a copy of a project that's on CargoForge
        cargoforge dev logs [SERVICE...] [-f] [--tail N]   what the local services printed
        cargoforge dev ps                   each local service's state and exit code
+       cargoforge dev shell SERVICE [--root]           a shell in a local service
+       cargoforge dev exec [--root] [--new] SERVICE CMD...   run a command in a local service
+       cargoforge dev restart [SERVICE...]  restart services
+       cargoforge dev build [SERVICE...]    rebuild services and restart them
+       cargoforge dev env pull              add the project's env var names to the local env file
        cargoforge dev down [--volumes]     stop and remove the local app
        cargoforge dev cron NAME            run a scheduled service once
        cargoforge dev config               print the generated compose override
@@ -50,7 +55,7 @@ func (a *App) dev(ctx context.Context, args []string) error {
 	sub, project := "", ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		switch args[0] {
-		case "up", "down", "cron", "config", "runtime", "logs", "ps":
+		case "up", "down", "cron", "config", "runtime", "logs", "ps", "shell", "exec", "restart", "build", "env":
 			sub = args[0]
 		default:
 			project = args[0]
@@ -71,6 +76,9 @@ func (a *App) dev(ctx context.Context, args []string) error {
 			}
 		}
 	}
+	if sub == "shell" || sub == "restart" || sub == "build" || sub == "env" {
+		args = interspersed(args, map[string]bool{"engine": true, "f": true})
+	}
 	fs := a.flags(devUsage, "dev")
 	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
 	engineName := fs.String("engine", os.Getenv("CARGOFORGE_ENGINE"), "docker, podman, nerdctl or builtin (default: the first one running, else the built-in runtime)")
@@ -83,6 +91,8 @@ func (a *App) dev(ctx context.Context, args []string) error {
 	fs.BoolVar(follow, "F", false, "with logs: same as --follow")
 	tail := fs.String("tail", "", "with logs: only the last N lines of each service")
 	timestamps := fs.Bool("timestamps", false, "with logs: show when each line was printed")
+	root := fs.Bool("root", false, "with shell or exec: as root")
+	newContainer := fs.Bool("new", false, "with exec: in a new container, even if the service is running")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -96,6 +106,19 @@ func (a *App) dev(ctx context.Context, args []string) error {
 		if fs.NArg() != 1 {
 			return errors.New("usage: cargoforge dev cron NAME")
 		}
+	case "shell":
+		if fs.NArg() != 1 {
+			return errors.New("usage: cargoforge dev shell SERVICE [--root]")
+		}
+	case "exec":
+		if fs.NArg() < 2 || (fs.NArg() == 2 && fs.Arg(1) == "--") {
+			return errors.New("usage: cargoforge dev exec [--root] [--new] SERVICE COMMAND...")
+		}
+	case "env":
+		if fs.NArg() != 1 || fs.Arg(0) != "pull" {
+			return errors.New("usage: cargoforge dev env pull")
+		}
+	case "restart", "build":
 	case "runtime":
 		if fs.NArg() > 1 {
 			return errors.New("usage: cargoforge dev runtime [status|stop|delete]")
@@ -118,13 +141,21 @@ func (a *App) dev(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if sub == "env" {
+		return a.devEnvPull(ctx, run)
+	}
 	var services []string
-	if sub == "logs" {
+	switch sub {
+	case "logs", "shell", "exec", "restart", "build":
+		typed := fs.Args()
+		if sub == "shell" || sub == "exec" {
+			typed = fs.Args()[:1]
+		}
 		parsed, err := compose.Parse(run.files[0])
 		if err != nil {
 			return err
 		}
-		if services, err = resolveServices(fs.Args(), parsed.Services); err != nil {
+		if services, err = resolveServices(typed, parsed.Services); err != nil {
 			return err
 		}
 	}
@@ -155,6 +186,28 @@ func (a *App) dev(ctx context.Context, args []string) error {
 		return a.compose(ctx, e, run, devLogArgs(services, *follow, *tail, *timestamps)...)
 	case "ps":
 		return a.compose(ctx, e, run, "ps", "--all")
+	case "shell":
+		return a.devExec(ctx, e, run, services[0], shellCommand, *root, *newContainer)
+	case "exec":
+		command := fs.Args()[1:]
+		if command[0] == "--" {
+			command = command[1:]
+		}
+		return a.devExec(ctx, e, run, services[0], command, *root, *newContainer)
+	case "restart":
+		return a.compose(ctx, e, run, append([]string{"restart"}, services...)...)
+	case "build":
+		upArgs := []string{"up", "--detach", "--build"}
+		if len(services) > 0 {
+			upArgs = append(upArgs, "--no-deps")
+		}
+		if err := a.compose(ctx, e, run, append(upArgs, services...)...); err != nil {
+			if ctx.Err() == nil {
+				a.explainFailure(ctx, e, run)
+			}
+			return fmt.Errorf("%s couldn't rebuild it (see above)", e.Name)
+		}
+		return nil
 	}
 	return a.devUp(ctx, e, run, *detach, !*noWatch)
 }

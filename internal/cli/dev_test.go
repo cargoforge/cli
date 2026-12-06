@@ -453,3 +453,66 @@ func TestInterspersed(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestDevShellExecRestartBuild(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "docker-compose.yml", initCompose)
+	running := `{"Service":"api","State":"running","ExitCode":0}` + "\n" + `{"Service":"migrate","State":"exited","ExitCode":0}` + "\n"
+	sh := "sh -c if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi"
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"shell", "api"}, "docker compose exec -T api " + sh},
+		{[]string{"shell", "api", "--root"}, "docker compose exec -T --user root api " + sh},
+		{[]string{"shell", "chron-api-1"}, "docker compose exec -T api " + sh},
+		{[]string{"exec", "api", "alembic", "upgrade", "head"}, "docker compose exec -T api alembic upgrade head"},
+		{[]string{"exec", "api", "--", "ls", "-la"}, "docker compose exec -T api ls -la"},
+		{[]string{"exec", "--new", "api", "true"}, "docker compose run --rm --no-deps -T api true"},
+		{[]string{"exec", "migrate", "alembic", "current"}, "docker compose run --rm --no-deps -T migrate alembic current"},
+		{[]string{"restart"}, "docker compose restart"},
+		{[]string{"restart", "api", "migrate"}, "docker compose restart api migrate"},
+		{[]string{"build"}, "docker compose up --detach --build"},
+		{[]string{"build", "data-init"}, "docker compose up --detach --build --no-deps data-init"},
+	} {
+		f := newFakeDocker()
+		f.answers["docker compose ps --all --format json"] = running
+		r := devApp(t, dir, f, c.args...)
+		if r.code != 0 || !f.didRun(c.want) {
+			t.Errorf("dev %v: exit %d %s; ran %q, want %q", c.args, r.code, r.err.String(), f.ran, c.want)
+		}
+	}
+	for _, args := range [][]string{{"shell"}, {"exec", "api"}, {"exec", "nope", "ls"}, {"env"}, {"env", "push"}} {
+		if r := devApp(t, dir, newFakeDocker(), args...); r.code == 0 {
+			t.Errorf("dev %v should fail", args)
+		}
+	}
+}
+
+func TestDevEnvPull(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "docker-compose.yml", devCompose)
+	linked(t, dir)
+	api := newFakeAPI(t)
+	signedIn(t, api)
+	api.json("GET /projects/"+projectID+"/env-vars", 200, []map[string]any{{"key": "DATABASE_URL"}, {"key": "STRIPE_KEY"}, {"key": "NEW_ONE"}})
+	writeFile(t, dir, ".cargoforge/dev/env", "DATABASE_URL=postgres://x\n# STRIPE_KEY=\n")
+	r := &run{}
+	app := &App{Out: &r.out, Err: &r.err, In: strings.NewReader(""), Dir: dir}
+	if code := app.Run(context.Background(), []string{"dev", "env", "pull"}); code != 0 {
+		t.Fatalf("exit %d: %s", code, r.err.String())
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, ".cargoforge", "dev", "env"))
+	if string(got) != "DATABASE_URL=postgres://x\n# STRIPE_KEY=\n# NEW_ONE=\n" {
+		t.Errorf("env = %q", got)
+	}
+	out := r.out.String()
+	if !strings.Contains(out, "Added NEW_ONE to ./.cargoforge/dev/env.") || !strings.Contains(out, "Still without a value: STRIPE_KEY, NEW_ONE.") {
+		t.Errorf("out: %s", out)
+	}
+	r.out.Reset()
+	_ = app.Run(context.Background(), []string{"dev", "env", "pull"})
+	if !strings.Contains(r.out.String(), "already names all 3") {
+		t.Errorf("second pull: %s", r.out.String())
+	}
+}

@@ -18,8 +18,9 @@ import (
 // status ---------------------------------------------------------------------
 
 func (a *App) status(ctx context.Context, args []string) error {
-	fs := a.flags("status [--project NAME]", "status")
+	fs := a.flags("status [--project NAME] [--json]", "status")
 	projectName := fs.String("project", "", "project name or id")
+	asJSON := fs.Bool("json", false, "print the project, its current deployment and its addresses as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -30,6 +31,20 @@ func (a *App) status(ctx context.Context, args []string) error {
 	project, err := a.resolveProject(ctx, client, *projectName)
 	if err != nil {
 		return err
+	}
+	if *asJSON {
+		out := map[string]any{"project": project, "deployment": nil, "endpoints": []api.Endpoint{}}
+		if d, err := currentDeployment(ctx, client, project); err == nil {
+			out["deployment"] = d
+		}
+		var endpoints []api.Endpoint
+		if err := client.Get(ctx, "/projects/"+api.Escape(project.ID)+"/endpoints", &endpoints); err != nil {
+			return err
+		}
+		if endpoints != nil {
+			out["endpoints"] = endpoints
+		}
+		return a.printJSON(out)
 	}
 	a.printf("%s (%s)\n", project.Name, project.Status)
 	d, err := currentDeployment(ctx, client, project)
@@ -132,10 +147,11 @@ func lifecycle(action string) func(*App, context.Context, []string) error {
 // logs -----------------------------------------------------------------------
 
 func (a *App) logs(ctx context.Context, args []string) error {
-	fs := a.flags("logs [service] [-f] [--project NAME]", "logs")
+	fs := a.flags("logs [service] [-f] [--tail N] [--project NAME]", "logs")
 	follow := fs.Bool("f", false, "follow: keep showing new lines")
+	tail := fs.Int("tail", 0, "only the last N lines of each service")
 	projectName := fs.String("project", "", "project name or id")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(interspersed(args, map[string]bool{"tail": true, "project": true})); err != nil {
 		return err
 	}
 	client, err := a.client()
@@ -161,10 +177,23 @@ func (a *App) logs(ctx context.Context, args []string) error {
 		}
 		return a.followLogs(ctx, client, project, d, service)
 	}
-	return a.fetchLogs(ctx, client, project, d, fs.Arg(0))
+	return a.fetchLogs(ctx, client, project, d, fs.Arg(0), *tail)
 }
 
-func (a *App) fetchLogs(ctx context.Context, client *api.Client, project *api.Project, d *api.Deployment, service string) error {
+// lastLines is the last n lines of text (all of it when n <= 0).
+func lastLines(text string, n int) string {
+	if n <= 0 {
+		return text
+	}
+	trimmed := strings.TrimSuffix(text, "\n")
+	lines := strings.Split(trimmed, "\n")
+	if len(lines) <= n {
+		return text
+	}
+	return strings.Join(lines[len(lines)-n:], "\n") + "\n"
+}
+
+func (a *App) fetchLogs(ctx context.Context, client *api.Client, project *api.Project, d *api.Deployment, service string, tail int) error {
 	base := fmt.Sprintf("/projects/%s/deployments/%s/logs", api.Escape(project.ID), api.Escape(d.ID))
 	var job api.LogsJob
 	if err := client.Post(ctx, base, nil, &job); err != nil {
@@ -199,7 +228,7 @@ func (a *App) fetchLogs(ctx context.Context, client *api.Client, project *api.Pr
 		if len(names) > 1 {
 			a.printf("==> %s <==\n", name)
 		}
-		text := job.Logs[name]
+		text := lastLines(job.Logs[name], tail)
 		a.printf("%s", text)
 		if text != "" && !strings.HasSuffix(text, "\n") {
 			a.printf("\n")
@@ -277,6 +306,7 @@ func (a *App) env(ctx context.Context, args []string) error {
 	}
 	fs := a.flags(usage, "env")
 	projectName := fs.String("project", "", "project name or id")
+	asJSON := fs.Bool("json", false, "with ls: print the names as JSON")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -294,6 +324,12 @@ func (a *App) env(ctx context.Context, args []string) error {
 		var vars []api.EnvVar
 		if err := client.Get(ctx, base, &vars); err != nil {
 			return err
+		}
+		if *asJSON {
+			if vars == nil {
+				vars = []api.EnvVar{}
+			}
+			return a.printJSON(vars)
 		}
 		if len(vars) == 0 {
 			a.printf("No environment variables. Set one with `cargoforge env set KEY=VALUE`.\n")

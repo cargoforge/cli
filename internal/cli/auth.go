@@ -135,7 +135,8 @@ func (a *App) whoami(ctx context.Context, args []string) error {
 // Projects -----------------------------------------------------------------
 
 func (a *App) projects(ctx context.Context, args []string) error {
-	fs := a.flags("projects", "projects")
+	fs := a.flags("projects [--json]", "projects")
+	asJSON := fs.Bool("json", false, "print them as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -146,6 +147,12 @@ func (a *App) projects(ctx context.Context, args []string) error {
 	var list []api.Project
 	if err := client.Get(ctx, "/projects", &list); err != nil {
 		return err
+	}
+	if *asJSON {
+		if list == nil {
+			list = []api.Project{}
+		}
+		return a.printJSON(list)
 	}
 	if len(list) == 0 {
 		a.printf("No projects yet. Run `cargoforge up` in a folder with a compose file.\n")

@@ -11,15 +11,31 @@ type Project struct {
 }
 
 type Deployment struct {
-	ID             string  `json:"id"`
-	ProjectID      string  `json:"project_id"`
-	Version        int     `json:"version"`
-	Status         string  `json:"status"`
-	DesiredState   string  `json:"desired_state"`
-	ActualState    string  `json:"actual_state"`
-	LastError      *string `json:"last_error"`
-	DegradedReason *string `json:"degraded_reason"`
-	LastFailure    *string `json:"last_failure"`
+	ID             string    `json:"id"`
+	ProjectID      string    `json:"project_id"`
+	Version        int       `json:"version"`
+	Status         string    `json:"status"`
+	DesiredState   string    `json:"desired_state"`
+	ActualState    string    `json:"actual_state"`
+	LastError      *string   `json:"last_error"`
+	DegradedReason *string   `json:"degraded_reason"`
+	LastFailure    *string   `json:"last_failure"`
+	CreatedAt      time.Time `json:"created_at"`
+	RollbackOf     *int      `json:"rollback_of_version"`
+	CanRollBack    bool      `json:"can_roll_back"`
+}
+
+// ExecRun is a command run in a sandbox (POST /projects/{id}/exec).
+type ExecRun struct {
+	ID         string  `json:"id"`
+	Service    string  `json:"service"`
+	Status     string  `json:"status"`
+	Finished   bool    `json:"finished"`
+	ExitCode   *int    `json:"exit_code"`
+	Error      *string `json:"error"`
+	Output     string  `json:"output"`
+	NextOffset int     `json:"next_offset"`
+	Truncated  bool    `json:"output_truncated"`
 }
 
 // Settled is whether the deployment has stopped changing on its own (the

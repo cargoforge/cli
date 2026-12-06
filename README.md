@@ -16,18 +16,28 @@ first time), waits until it's running, and prints its public addresses.
 | --- | --- |
 | `login` / `logout` / `whoami` | Sign in by approving a code in the dashboard (works over SSH) |
 | `up [-f file] [--detach]` | Deploy, and wait for it |
+| `validate [-f file]` | Check the compose file without deploying (exits 1 if it wouldn't deploy) |
 | `dev [--detach]` / `dev down` / `dev cron NAME` | Run it on this machine, as on CargoForge, with your Docker or Podman or a built-in runtime |
 | `dev logs [service] [-f]` / `dev ps` | The local app's logs (exited services too) and states, with any engine |
+| `dev shell SERVICE` / `dev exec SERVICE CMD...` | A shell or one command in a local service (`--root`; `exec --new` in a fresh container) |
+| `dev build [service]` / `dev restart [service]` | Rebuild and restart, or just restart, local services |
+| `dev env pull` | Add the project's new env var names to the local env file |
 | `dev PROJECT [--fresh]` | Run a copy of a project that's on CargoForge, data included |
 | `dev runtime [status\|stop\|delete]` | The built-in runtime's VM |
 | `status` | The current deployment and addresses |
-| `logs [service] [-f]` | Logs; `-f` follows them live |
+| `logs [service] [-f] [--tail N]` | Logs; `-f` follows them live |
+| `exec SERVICE CMD...` | Run a command in a sandbox's service; exits with its exit code |
+| `deployments` / `rollback [VERSION]` | Recent versions; deploy an earlier one again |
 | `shell [service] [--root]` | A shell in a running service |
 | `open [service]` | Open a service's address in the browser |
 | `env ls` / `env set K=V` / `env unset K` | Environment variables (write-only values) |
 | `cron ls` / `cron run NAME` / `cron logs NAME` | Cron jobs |
 | `restart` / `stop` / `start` | The current deployment |
 | `projects` / `link [name]` | Your projects; which one this folder deploys to |
+| `update [--check]` | Install the newest release, checked against its checksum |
+| `completion bash\|zsh\|fish` | Tab completion script |
+
+`status`, `projects`, `deployments`, `env ls` and `validate` take `--json`.
 
 Full docs: https://docs.cargoforge.dev/automate/cli/
 

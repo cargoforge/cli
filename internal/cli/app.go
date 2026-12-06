@@ -68,19 +68,25 @@ func commands() []command {
 		{"logout", "Sign this machine out", (*App).logout},
 		{"whoami", "Show who you're signed in as", (*App).whoami},
 		{"up", "Deploy the compose file in this folder, and wait for it", (*App).up},
+		{"validate", "Check the compose file against CargoForge's rules, without deploying", (*App).validate},
 		{"dev", "Run the compose file in this folder on this machine, as on CargoForge", (*App).dev},
 		{"status", "Show the project's deployment and addresses", (*App).status},
 		{"logs", "Show a service's logs (-f to follow)", (*App).logs},
 		{"shell", "Open a shell in a running service", (*App).shell},
+		{"exec", "Run a command in a sandbox's service and print its output", (*App).execRemote},
 		{"open", "Open a service's address in the browser", (*App).open},
 		{"env", "List, set or unset the project's environment variables", (*App).env},
 		{"cron", "List, run or read cron jobs", (*App).cron},
 		{"restart", "Restart the current deployment", lifecycle("restart")},
 		{"stop", "Stop the current deployment", lifecycle("stop")},
 		{"start", "Start the current deployment again", lifecycle("start")},
+		{"deployments", "List the project's versions", (*App).deployments},
+		{"rollback", "Deploy an earlier version again", (*App).rollback},
 		{"projects", "List your projects", (*App).projects},
 		{"link", "Link this folder to a project (or create one)", (*App).link},
 		{"version", "Show the CLI's version", (*App).versionCmd},
+		{"update", "Update the CLI to the newest release", (*App).update},
+		{"completion", "Print a shell completion script (bash, zsh or fish)", (*App).completion},
 	}
 }
 
@@ -108,6 +114,13 @@ func (a *App) Run(ctx context.Context, args []string) int {
 			if errors.Is(err, context.Canceled) {
 				return 130
 			}
+			var exit *exitCodeError
+			if errors.As(err, &exit) {
+				if exit.msg != "" {
+					fmt.Fprintln(a.Err, "Error: "+exit.msg)
+				}
+				return exit.code
+			}
 			fmt.Fprintln(a.Err, "Error: "+err.Error())
 			return 1
 		}
@@ -120,7 +133,7 @@ func (a *App) usage() {
 	fmt.Fprintln(a.Out, "cargoforge: deploy docker-compose.yml apps to CargoForge.")
 	fmt.Fprintln(a.Out, "\nUsage: cargoforge <command> [flags]\n\nCommands:")
 	for _, c := range commands() {
-		fmt.Fprintf(a.Out, "  %-9s %s\n", c.name, c.summary)
+		fmt.Fprintf(a.Out, "  %-12s %s\n", c.name, c.summary)
 	}
 	fmt.Fprintln(a.Out, "\nRun `cargoforge <command> -h` for a command's flags.")
 	fmt.Fprintln(a.Out, "Docs: https://docs.cargoforge.dev/automate/cli/")
