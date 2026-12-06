@@ -101,7 +101,8 @@ func createProject(ctx context.Context, client *api.Client, name string) (*api.P
 }
 
 // resolveProject is the project a command acts on: --project, then
-// CARGOFORGE_PROJECT, then the folder's link.
+// CARGOFORGE_PROJECT, then the folder's sandbox while it lives (from
+// `up --ttl`), then the folder's link.
 func (a *App) resolveProject(ctx context.Context, client *api.Client, flagValue string) (*api.Project, error) {
 	want := flagValue
 	if want == "" {
@@ -117,6 +118,18 @@ func (a *App) resolveProject(ctx context.Context, client *api.Client, flagValue 
 		}
 		return project, nil
 	}
+	sandbox, err := a.liveSandbox(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	if sandbox != nil {
+		return sandbox, nil
+	}
+	return a.linkedProject(ctx, client)
+}
+
+// linkedProject is the project in the folder's .cargoforge/project.json.
+func (a *App) linkedProject(ctx context.Context, client *api.Client) (*api.Project, error) {
 	link, err := readLink(a.Dir)
 	if err != nil {
 		return nil, err

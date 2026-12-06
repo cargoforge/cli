@@ -26,7 +26,9 @@ first time), waits until it's running, and prints its public addresses.
 | `dev runtime [status\|stop\|delete]` | The built-in runtime's VM |
 | `status` | The current deployment and addresses |
 | `logs [service] [-f] [--tail N]` | Logs; `-f` follows them live |
+| `up --ttl 30m` | Deploy to a sandbox that deletes itself after that long (up to 1h); again extends it |
 | `exec SERVICE CMD...` | Run a command in a sandbox's service; exits with its exit code |
+| `extend 30m` / `end` | Give the sandbox more time, or delete it now |
 | `deployments` / `rollback [VERSION]` | Recent versions; deploy an earlier one again |
 | `shell [service] [--root]` | A shell in a running service |
 | `open [service]` | Open a service's address in the browser |
@@ -66,7 +68,9 @@ Full docs: https://docs.cargoforge.dev/automate/cli/
   readable by you only, and shows up under API Keys in the dashboard, where
   you can sign it out. In CI, set `CARGOFORGE_TOKEN` to an API key instead.
 - **The folder's project** is in `.cargoforge/project.json`. It's not a
-  secret; commit it so your team deploys to the same project.
+  secret; commit it so your team deploys to the same project. A sandbox from
+  `up --ttl` goes in `.cargoforge/sandbox.json` (git-ignored), and other
+  commands use it until it's gone.
 - **env_file, secrets and configs**: the files your compose file names are
   sent with it (64 KB each), since the server can't read your disk.
 - **`build:`** (Cargo plan): the CLI uploads only what the builds need: each

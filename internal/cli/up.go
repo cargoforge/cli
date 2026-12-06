@@ -28,13 +28,21 @@ func newKey(prefix string) string {
 }
 
 func (a *App) up(ctx context.Context, args []string) error {
-	fs := a.flags("up [-f compose.yml] [--project NAME] [--detach] [--yes]", "up")
+	fs := a.flags("up [-f compose.yml] [--project NAME] [--ttl 30m] [--detach] [--yes]", "up")
 	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
 	projectName := fs.String("project", "", "project name or id (default: the one this folder is linked to)")
 	detach := fs.Bool("detach", false, "don't wait for the deployment to finish")
 	yes := fs.Bool("yes", false, "create the project without asking, if this folder has none")
+	ttlFlag := fs.String("ttl", "", "deploy to a sandbox that deletes itself this long from now, like 30m (up to 1h); again extends it")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	ttl := 0
+	if *ttlFlag != "" {
+		var err error
+		if ttl, err = parseTTL(*ttlFlag); err != nil {
+			return fmt.Errorf("--ttl: %w", err)
+		}
 	}
 	client, err := a.client()
 	if err != nil {
@@ -50,7 +58,12 @@ func (a *App) up(ctx context.Context, args []string) error {
 		return err
 	}
 
-	project, err := a.projectForUp(ctx, client, *projectName, filepath.Dir(path), *yes)
+	var project *api.Project
+	if ttl > 0 {
+		project, err = a.sandboxForUp(ctx, client, *projectName, filepath.Dir(path), ttl)
+	} else {
+		project, err = a.projectForUp(ctx, client, *projectName, filepath.Dir(path), *yes)
+	}
 	if err != nil {
 		return err
 	}
@@ -72,9 +85,19 @@ func (a *App) up(ctx context.Context, args []string) error {
 	a.printf("Deploying %s (version %d).\n", project.Name, deployment.Version)
 	if *detach {
 		a.printf("Follow it with `cargoforge status` or `cargoforge logs -f`.\n")
+		a.sandboxHint(project)
 		return nil
 	}
-	return a.waitAndReport(ctx, client, project, deployment.ID)
+	err = a.waitAndReport(ctx, client, project, deployment.ID)
+	a.sandboxHint(project)
+	return err
+}
+
+// sandboxHint is what to do next with a sandbox `up --ttl` deployed.
+func (a *App) sandboxHint(project *api.Project) {
+	if project.ExpiresAt != nil {
+		a.printf("Sandbox: `cargoforge exec SERVICE CMD...` runs a command, `cargoforge extend 30m` adds time, `cargoforge end` deletes it now.\n")
+	}
 }
 
 // projectForUp is the project to deploy to; with none linked, it offers to
@@ -88,7 +111,9 @@ func (a *App) projectForUp(ctx context.Context, client *api.Client, flagValue, d
 		return nil, err
 	}
 	if link != nil {
-		return a.resolveProject(ctx, client, "")
+		// The linked project, even while the folder has a sandbox: that
+		// takes `up --ttl`.
+		return a.linkedProject(ctx, client)
 	}
 	name := defaultProjectName(dir)
 	existing, err := findProject(ctx, client, name)

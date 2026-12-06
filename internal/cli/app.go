@@ -74,6 +74,8 @@ func commands() []command {
 		{"logs", "Show a service's logs (-f to follow)", (*App).logs},
 		{"shell", "Open a shell in a running service", (*App).shell},
 		{"exec", "Run a command in a sandbox's service and print its output", (*App).execRemote},
+		{"extend", "Give a sandbox more time (like `extend 30m`)", (*App).extend},
+		{"end", "Delete a sandbox now", (*App).end},
 		{"open", "Open a service's address in the browser", (*App).open},
 		{"env", "List, set or unset the project's environment variables", (*App).env},
 		{"cron", "List, run or read cron jobs", (*App).cron},

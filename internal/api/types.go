@@ -8,6 +8,8 @@ type Project struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Status string `json:"status"`
+	// ExpiresAt is set for a sandbox: when it's deleted.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
 type Deployment struct {

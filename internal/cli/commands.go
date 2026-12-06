@@ -47,6 +47,9 @@ func (a *App) status(ctx context.Context, args []string) error {
 		return a.printJSON(out)
 	}
 	a.printf("%s (%s)\n", project.Name, project.Status)
+	if project.ExpiresAt != nil {
+		a.printf("  sandbox, deleted %s\n", expiryText(*project.ExpiresAt))
+	}
 	d, err := currentDeployment(ctx, client, project)
 	if err != nil {
 		a.printf("  %s\n", err)

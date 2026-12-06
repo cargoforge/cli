@@ -164,7 +164,11 @@ func (a *App) projects(ctx context.Context, args []string) error {
 		if linked != nil && linked.ProjectID == p.ID {
 			marker = "*"
 		}
-		a.printf("%s %-30s %-10s %s\n", marker, p.Name, p.Status, p.ID)
+		note := ""
+		if p.ExpiresAt != nil {
+			note = "  sandbox, deleted " + expiryText(*p.ExpiresAt)
+		}
+		a.printf("%s %-30s %-10s %s%s\n", marker, p.Name, p.Status, p.ID, note)
 	}
 	return nil
 }
