@@ -32,6 +32,8 @@ const devUsage = `dev [-f compose.yml] [--engine docker|podman|nerdctl|builtin] 
        cargoforge dev PROJECT [--fresh] [--dir DIR]   run a copy of a project that's on CargoForge
        cargoforge dev logs [SERVICE...] [-f] [--tail N]   what the local services printed
        cargoforge dev ps                   each local service's state and exit code
+       cargoforge dev attach               back to a running app's logs (and file watching) after detaching
+       cargoforge dev stats [SERVICE...] [--no-stream]   each local container's CPU, memory, network and disk use
        cargoforge dev shell SERVICE [--root]           a shell in a local service
        cargoforge dev exec [--root] [--new] SERVICE CMD...   run a command in a local service
        cargoforge dev restart [SERVICE...]  restart services
@@ -40,7 +42,8 @@ const devUsage = `dev [-f compose.yml] [--engine docker|podman|nerdctl|builtin] 
        cargoforge dev down [--volumes]     stop and remove the local app
        cargoforge dev cron NAME            run a scheduled service once
        cargoforge dev config               print the generated compose override
-       cargoforge dev runtime [status|stop|delete]   the built-in runtime`
+       cargoforge dev runtime [status|stop|delete]   the built-in runtime
+       cargoforge dev runtime resize [--cpus N] [--memory GiB]   change its VM's size (none: this machine's default)`
 
 // devRun is what every `dev` subcommand shares: the compose files and the
 // generated override, ready to hand to an engine.
@@ -55,7 +58,7 @@ func (a *App) dev(ctx context.Context, args []string) error {
 	sub, project := "", ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		switch args[0] {
-		case "up", "down", "cron", "config", "runtime", "logs", "ps", "shell", "exec", "restart", "build", "env":
+		case "up", "down", "cron", "config", "runtime", "logs", "ps", "attach", "stats", "shell", "exec", "restart", "build", "env":
 			sub = args[0]
 		default:
 			project = args[0]
@@ -76,8 +79,11 @@ func (a *App) dev(ctx context.Context, args []string) error {
 			}
 		}
 	}
-	if sub == "shell" || sub == "restart" || sub == "build" || sub == "env" {
+	if sub == "shell" || sub == "restart" || sub == "build" || sub == "env" || sub == "stats" {
 		args = interspersed(args, map[string]bool{"engine": true, "f": true})
+	}
+	if sub == "runtime" {
+		args = interspersed(args, map[string]bool{"cpus": true, "memory": true})
 	}
 	fs := a.flags(devUsage, "dev")
 	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
@@ -93,12 +99,15 @@ func (a *App) dev(ctx context.Context, args []string) error {
 	timestamps := fs.Bool("timestamps", false, "with logs: show when each line was printed")
 	root := fs.Bool("root", false, "with shell or exec: as root")
 	newContainer := fs.Bool("new", false, "with exec: in a new container, even if the service is running")
+	noStream := fs.Bool("no-stream", false, "with stats: print the numbers once and exit")
+	vmCPUs := fs.String("cpus", "", "with runtime resize: the VM's CPUs")
+	vmMemory := fs.String("memory", "", "with runtime resize: the VM's memory in GiB (like 3, 2.5 or 3072M)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	switch sub {
 	case "logs":
-	case "", "up", "down", "config", "ps":
+	case "", "up", "down", "config", "ps", "attach":
 		if fs.NArg() > 0 {
 			return errors.New("usage: cargoforge " + devUsage)
 		}
@@ -121,9 +130,25 @@ func (a *App) dev(ctx context.Context, args []string) error {
 	case "restart", "build":
 	case "runtime":
 		if fs.NArg() > 1 {
-			return errors.New("usage: cargoforge dev runtime [status|stop|delete]")
+			return errors.New("usage: cargoforge dev runtime [status|stop|delete|resize]")
 		}
-		return a.devRuntime(ctx, fs.Arg(0))
+		var cpus int
+		var mem float64
+		var err error
+		if (*vmCPUs != "" || *vmMemory != "") && fs.Arg(0) != "resize" {
+			return errors.New("--cpus and --memory go with `cargoforge dev runtime resize`")
+		}
+		if *vmCPUs != "" {
+			if cpus, err = parseVMCPUs(*vmCPUs); err != nil {
+				return fmt.Errorf("--cpus: %w", err)
+			}
+		}
+		if *vmMemory != "" {
+			if mem, err = parseVMMemory(*vmMemory); err != nil {
+				return fmt.Errorf("--memory: %w", err)
+			}
+		}
+		return a.devRuntime(ctx, fs.Arg(0), cpus, mem)
 	}
 
 	dir := a.Dir
@@ -146,7 +171,7 @@ func (a *App) dev(ctx context.Context, args []string) error {
 	}
 	var services []string
 	switch sub {
-	case "logs", "shell", "exec", "restart", "build":
+	case "logs", "shell", "exec", "restart", "build", "stats":
 		typed := fs.Args()
 		if sub == "shell" || sub == "exec" {
 			typed = fs.Args()[:1]
@@ -186,6 +211,10 @@ func (a *App) dev(ctx context.Context, args []string) error {
 		return a.compose(ctx, e, run, devLogArgs(services, *follow, *tail, *timestamps)...)
 	case "ps":
 		return a.compose(ctx, e, run, "ps", "--all")
+	case "attach":
+		return a.devAttach(ctx, e, run, !*noWatch)
+	case "stats":
+		return a.devStats(ctx, e, run, services, *noStream)
 	case "shell":
 		return a.devExec(ctx, e, run, services[0], shellCommand, *root, *newContainer)
 	case "exec":
@@ -310,12 +339,19 @@ func (a *App) devUp(ctx context.Context, e *engine, run *devRun, detach, watch b
 	}
 	a.printAddresses(ctx, e, run)
 	if detach {
-		a.printf("Running in the background. `cargoforge dev logs -f` follows its output; `cargoforge dev down` stops it.\n")
+		a.printf("Running in the background. `cargoforge dev attach` follows its output; `cargoforge dev down` stops it.\n")
 		return nil
 	}
+	return a.devForeground(ctx, e, run, watch)
+}
+
+// devForeground follows a started app in the terminal, watching its files
+// where it can, until Ctrl-C (which stops it) or a detach (which doesn't).
+func (a *App) devForeground(ctx context.Context, e *engine, run *devRun, watch bool) error {
 	if watch && e.Watch && len(run.plan.Watched) > 0 {
 		a.printf("Watching %s: saving a file rebuilds it. Ctrl-C stops the app.\n", strings.Join(run.plan.Watched, ", "))
 		_ = a.compose(ctx, e, run, "up", "--watch")
+		a.printf("`cargoforge dev attach` gets back to it if it's still running.\n")
 		return nil
 	}
 	if watch && !e.Watch && len(run.plan.Watched) > 0 {

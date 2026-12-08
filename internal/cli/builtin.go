@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -53,9 +54,13 @@ var limaSHA256 = map[string]string{
 // 1000 and `chown 1000:1000 ./data` works, as it does with Docker on Linux.
 // Rootless Docker maps container uids into a subuid range, and chown to any
 // of them is refused. The VM is the isolation boundary either way.
+//
+// It has %d CPUs and %s GiB of memory: vmSize, for this machine.
 const limaTemplate = `# CargoForge's built-in runtime for ` + "`cargoforge dev`" + `. Written by the CLI.
 minimumLimaVersion: 2.0.0
 base: template:docker-rootful
+cpus: %d
+memory: "%sGiB"
 mounts:
 - location: "~"
   writable: true
@@ -266,23 +271,159 @@ func writeFileFrom(target string, r io.Reader, mode os.FileMode) error {
 type limaInstanceInfo struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
+	CPUs   int    `json:"cpus"`
+	Memory int64  `json:"memory"` // bytes
 }
 
 // limaStatus is the VM's status ("Running", "Stopped"...), or "" if it
 // doesn't exist yet.
 func (a *App) limaStatus(ctx context.Context, p *limaPaths) (string, error) {
+	info, err := a.limaInfo(ctx, p)
+	return info.Status, err
+}
+
+// limaInfo is the VM as `limactl list` reports it; Status is "" if it
+// doesn't exist yet.
+func (a *App) limaInfo(ctx context.Context, p *limaPaths) (limaInstanceInfo, error) {
 	out, err := a.probeEnv(ctx, "", p.env, p.limactl, "list", "--json")
 	if err != nil {
-		return "", fmt.Errorf("the built-in runtime didn't answer (limactl list): %w", err)
+		return limaInstanceInfo{}, fmt.Errorf("the built-in runtime didn't answer (limactl list): %w", err)
 	}
 	// One JSON object per line, one per instance.
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		var info limaInstanceInfo
 		if json.Unmarshal([]byte(line), &info) == nil && info.Name == limaInstance {
-			return info.Status, nil
+			return info, nil
 		}
 	}
-	return "", nil
+	return limaInstanceInfo{}, nil
+}
+
+// The VM's size. Lima's own default is min(4 GiB, half the machine's
+// memory) and min(4, its cores), which is a lot to hold on a laptop for an
+// app or two: QEMU and Apple's hypervisor rarely give memory back once the
+// VM's Linux has used it (for its page cache, mostly). So the default is
+// an eighth of the machine's memory, between 2 and 4 GiB, and half its
+// cores, between 1 and 4. CARGOFORGE_VM_MEMORY (GiB) and CARGOFORGE_VM_CPUS
+// replace them, and `cargoforge dev runtime resize` changes an existing VM.
+const (
+	minVMMemoryGiB = 2.0
+	maxVMMemoryGiB = 4.0
+	maxVMCPUs      = 4
+)
+
+// defaultVMSize is the size for a machine with this much memory (bytes, 0
+// if unknown) and this many cores.
+func defaultVMSize(totalMemory uint64, cores int) (cpus int, memGiB float64) {
+	cpus = cores / 2
+	if cpus < 1 {
+		cpus = 1
+	}
+	if cpus > maxVMCPUs {
+		cpus = maxVMCPUs
+	}
+	memGiB = maxVMMemoryGiB
+	if totalMemory > 0 {
+		// An eighth, rounded down to half a GiB.
+		memGiB = float64(int(float64(totalMemory)/(1<<30)/8*2)) / 2
+	}
+	if memGiB < minVMMemoryGiB {
+		memGiB = minVMMemoryGiB
+	}
+	if memGiB > maxVMMemoryGiB {
+		memGiB = maxVMMemoryGiB
+	}
+	return cpus, memGiB
+}
+
+// vmSize is the size a new VM gets: CARGOFORGE_VM_CPUS and
+// CARGOFORGE_VM_MEMORY, else the default for this machine.
+func (a *App) vmSize(ctx context.Context) (int, float64, error) {
+	cpus, mem := defaultVMSize(a.totalMemory(ctx), runtime.NumCPU())
+	if v := os.Getenv("CARGOFORGE_VM_CPUS"); v != "" {
+		n, err := parseVMCPUs(v)
+		if err != nil {
+			return 0, 0, fmt.Errorf("CARGOFORGE_VM_CPUS: %w", err)
+		}
+		cpus = n
+	}
+	if v := os.Getenv("CARGOFORGE_VM_MEMORY"); v != "" {
+		m, err := parseVMMemory(v)
+		if err != nil {
+			return 0, 0, fmt.Errorf("CARGOFORGE_VM_MEMORY: %w", err)
+		}
+		mem = m
+	}
+	return cpus, mem, nil
+}
+
+func parseVMCPUs(v string) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 1 || n > runtime.NumCPU() {
+		return 0, fmt.Errorf("%q isn't a number of CPUs between 1 and %d", v, runtime.NumCPU())
+	}
+	return n, nil
+}
+
+// parseVMMemory reads a size in GiB: "3", "2.5", "3G", "3GiB" or "3072M".
+func parseVMMemory(v string) (float64, error) {
+	s := strings.ToLower(strings.TrimSpace(v))
+	div := 1.0
+	switch {
+	case strings.HasSuffix(s, "gib"):
+		s = strings.TrimSuffix(s, "gib")
+	case strings.HasSuffix(s, "gb"), strings.HasSuffix(s, "g"):
+		s = strings.TrimRight(s, "gb")
+	case strings.HasSuffix(s, "mib"):
+		s, div = strings.TrimSuffix(s, "mib"), 1024
+	case strings.HasSuffix(s, "mb"), strings.HasSuffix(s, "m"):
+		s, div = strings.TrimRight(s, "mb"), 1024
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	if err != nil || f/div < 1 || f/div > 1024 {
+		return 0, fmt.Errorf("%q isn't a memory size between 1 GiB and 1024 GiB (like 3, 2.5G or 3072M)", v)
+	}
+	return f / div, nil
+}
+
+func formatGiB(f float64) string {
+	return strconv.FormatFloat(f, 'f', -1, 64)
+}
+
+// totalMemory is the machine's memory in bytes, or 0 if it can't tell.
+func (a *App) totalMemory(ctx context.Context) uint64 {
+	switch runtime.GOOS {
+	case "linux":
+		data, err := os.ReadFile("/proc/meminfo")
+		if err != nil {
+			return 0
+		}
+		return parseMemTotal(string(data))
+	case "darwin":
+		out, err := a.probe(ctx, "", "sysctl", "-n", "hw.memsize")
+		if err != nil {
+			return 0
+		}
+		n, _ := strconv.ParseUint(strings.TrimSpace(out), 10, 64)
+		return n
+	}
+	return 0
+}
+
+// parseMemTotal reads MemTotal (in kB) from /proc/meminfo.
+func parseMemTotal(meminfo string) uint64 {
+	for _, line := range strings.Split(meminfo, "\n") {
+		if rest, ok := strings.CutPrefix(line, "MemTotal:"); ok {
+			fields := strings.Fields(rest)
+			if len(fields) > 0 {
+				kb, err := strconv.ParseUint(fields[0], 10, 64)
+				if err == nil {
+					return kb * 1024
+				}
+			}
+		}
+	}
+	return 0
 }
 
 // startBuiltin installs Lima if needed, creates or starts the VM, and
@@ -329,12 +470,17 @@ func (a *App) startBuiltin(ctx context.Context, dir string) (*engine, error) {
 	switch status {
 	case "Running":
 	case "":
-		a.printf("Creating the built-in runtime's VM. The first time takes a few minutes: it downloads Linux and installs Docker.\n")
+		cpus, mem, err := a.vmSize(ctx)
+		if err != nil {
+			return nil, err
+		}
+		a.printf("Creating the built-in runtime's VM (%d CPUs, up to %s GiB of memory; `cargoforge dev runtime resize` changes that).\n", cpus, formatGiB(mem))
+		a.printf("The first time takes a few minutes: it downloads Linux and installs Docker.\n")
 		template := filepath.Join(filepath.Dir(p.home), "cargoforge.yaml")
 		if err := os.MkdirAll(p.home, 0o755); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(template, []byte(limaTemplate), 0o644); err != nil {
+		if err := os.WriteFile(template, []byte(fmt.Sprintf(limaTemplate, cpus, formatGiB(mem))), 0o644); err != nil {
 			return nil, err
 		}
 		if err := run("--tty=false", "start", "--name="+limaInstance, template); err != nil {
@@ -348,6 +494,7 @@ func (a *App) startBuiltin(ctx context.Context, dir string) (*engine, error) {
 	}
 	e := &engine{
 		Name:    "CargoForge's built-in runtime",
+		CLI:     []string{p.limactl, "shell", "--workdir", dir, limaInstance, "docker"},
 		Compose: []string{p.limactl, "shell", "--workdir", dir, limaInstance, "docker", "compose"},
 		Env:     p.env,
 		Builtin: true,
@@ -404,8 +551,9 @@ func qemuBinary() string {
 	return "qemu-system-x86_64"
 }
 
-// devRuntime is `cargoforge dev runtime [status|stop|delete]`.
-func (a *App) devRuntime(ctx context.Context, action string) error {
+// devRuntime is `cargoforge dev runtime [status|stop|delete|resize]`.
+// resize takes cpus and memGiB (0 for this machine's default).
+func (a *App) devRuntime(ctx context.Context, action string, cpus int, memGiB float64) error {
 	p, err := builtinPaths()
 	if err != nil {
 		return err
@@ -414,20 +562,23 @@ func (a *App) devRuntime(ctx context.Context, action string) error {
 		a.printf("The built-in runtime isn't set up. `cargoforge dev` sets it up when no other engine is running.\n")
 		return nil
 	}
-	status, err := a.limaStatus(ctx, p)
+	info, err := a.limaInfo(ctx, p)
 	if err != nil {
 		return err
 	}
+	status := info.Status
 	run := func(args ...string) error {
 		return a.execute(ctx, ExecRequest{Name: p.limactl, Args: args, Env: p.env, Stdout: a.Out, Stderr: a.Err})
 	}
 	switch action {
 	case "", "status":
-		if status == "" {
-			status = "not created"
-		}
 		home, _ := cargoforgeHome()
-		a.printf("Built-in runtime (Lima %s): %s. Files: %s\n", limaVersion, strings.ToLower(status), home)
+		if status == "" {
+			a.printf("Built-in runtime (Lima %s): not created. Files: %s\n", limaVersion, home)
+			return nil
+		}
+		a.printf("Built-in runtime (Lima %s): %s, %d CPUs, up to %s GiB of memory. Files: %s\n",
+			limaVersion, strings.ToLower(status), info.CPUs, formatGiB(float64(info.Memory)/(1<<30)), home)
 		return nil
 	case "stop":
 		if status != "Running" {
@@ -442,6 +593,46 @@ func (a *App) devRuntime(ctx context.Context, action string) error {
 		}
 		a.printf("Deleting the built-in runtime's VM, with every app's containers and volumes in it.\n")
 		return run("delete", "--force", limaInstance)
+	case "resize":
+		if status == "" {
+			a.printf("The built-in runtime has no VM yet. CARGOFORGE_VM_CPUS and CARGOFORGE_VM_MEMORY set the size the next `cargoforge dev` creates it with.\n")
+			return nil
+		}
+		if cpus == 0 || memGiB == 0 {
+			defCPUs, defMem, err := a.vmSize(ctx)
+			if err != nil {
+				return err
+			}
+			if cpus == 0 {
+				cpus = defCPUs
+			}
+			if memGiB == 0 {
+				memGiB = defMem
+			}
+		}
+		if info.CPUs == cpus && float64(info.Memory) == memGiB*(1<<30) {
+			a.printf("The built-in runtime already has %d CPUs and %s GiB of memory.\n", cpus, formatGiB(memGiB))
+			return nil
+		}
+		if status == "Running" {
+			a.printf("Restarting the built-in runtime's VM with %d CPUs and up to %s GiB of memory. Apps in it stop meanwhile.\n", cpus, formatGiB(memGiB))
+			if err := run("stop", limaInstance); err != nil {
+				return errors.New("couldn't stop the built-in runtime's VM (see above)")
+			}
+		}
+		editArgs := []string{"--tty=false", "edit", "--cpus=" + strconv.Itoa(cpus), "--memory=" + formatGiB(memGiB), limaInstance}
+		if err := run(editArgs...); err != nil {
+			return errors.New("couldn't resize the built-in runtime's VM (see above)")
+		}
+		if status == "Running" {
+			if err := run("--tty=false", "start", limaInstance); err != nil {
+				return errors.New("the built-in runtime's VM didn't start again (see above)")
+			}
+			a.printf("Done. Run `cargoforge dev` to start your app in it again.\n")
+		} else {
+			a.printf("Resized: %d CPUs, up to %s GiB of memory, from its next start.\n", cpus, formatGiB(memGiB))
+		}
+		return nil
 	}
-	return fmt.Errorf("unknown `dev runtime` command %q: use status, stop or delete", action)
+	return fmt.Errorf("unknown `dev runtime` command %q: use status, stop, delete or resize", action)
 }

@@ -86,6 +86,8 @@ type engine struct {
 	Compose []string
 	// Watch: its Compose has `up --watch` (rebuild on change).
 	Watch bool
+	// CLI runs the engine's own CLI ("docker", "podman"...): for stats.
+	CLI []string
 	// Env is set for every command it runs (the built-in runtime's LIMA_HOME).
 	Env []string
 	// Builtin: it's CargoForge's built-in runtime (a Lima VM).
@@ -178,6 +180,7 @@ func (a *App) findEngine(ctx context.Context, dir, want string) (*engine, error)
 			}
 			e.Name, e.Compose = "nerdctl", []string{"nerdctl", "compose"}
 		}
+		e.CLI = []string{name}
 		help, _ := a.probe(ctx, dir, e.Compose[0], append(e.Compose[1:], "up", "--help")...)
 		e.Watch = strings.Contains(help, "--watch")
 		return &e, nil

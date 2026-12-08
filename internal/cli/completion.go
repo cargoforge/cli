@@ -16,7 +16,7 @@ import (
 
 // subcommands are the words that can follow a command.
 var subcommands = map[string][]string{
-	"dev":        {"up", "down", "logs", "ps", "shell", "exec", "restart", "build", "cron", "config", "env", "runtime"},
+	"dev":        {"up", "down", "logs", "ps", "attach", "stats", "shell", "exec", "restart", "build", "cron", "config", "env", "runtime"},
 	"env":        {"ls", "set", "unset"},
 	"cron":       {"ls", "run", "logs"},
 	"completion": {"bash", "zsh", "fish"},

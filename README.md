@@ -19,11 +19,13 @@ first time), waits until it's running, and prints its public addresses.
 | `validate [-f file]` | Check the compose file without deploying (exits 1 if it wouldn't deploy) |
 | `dev [--detach]` / `dev down` / `dev cron NAME` | Run it on this machine, as on CargoForge, with your Docker or Podman or a built-in runtime |
 | `dev logs [service] [-f]` / `dev ps` | The local app's logs (exited services too) and states, with any engine |
+| `dev attach` | Back to a running local app's logs and file watching, after detaching |
+| `dev stats [service] [--no-stream]` | Each local container's CPU, memory, network and disk use |
 | `dev shell SERVICE` / `dev exec SERVICE CMD...` | A shell or one command in a local service (`--root`; `exec --new` in a fresh container) |
 | `dev build [service]` / `dev restart [service]` | Rebuild and restart, or just restart, local services |
 | `dev env pull` | Add the project's new env var names to the local env file |
 | `dev PROJECT [--fresh]` | Run a copy of a project that's on CargoForge, data included |
-| `dev runtime [status\|stop\|delete]` | The built-in runtime's VM |
+| `dev runtime [status\|stop\|delete\|resize]` | The built-in runtime's VM (`resize --memory GiB --cpus N`) |
 | `status` | The current deployment and addresses |
 | `logs [service] [-f] [--tail N]` | Logs; `-f` follows them live |
 | `up --ttl 30m` | Deploy to a sandbox that deletes itself after that long (up to 1h); again extends it |

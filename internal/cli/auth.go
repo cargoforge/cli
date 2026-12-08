@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -190,6 +191,15 @@ func (a *App) link(ctx context.Context, args []string) error {
 	project, err := findProject(ctx, client, name)
 	if err != nil {
 		return err
+	}
+	if project == nil && !*create && len(fs.Args()) == 0 && fileExists(filepath.Join(a.Dir, filepath.FromSlash(devDir), "compose.yml")) {
+		// `cargoforge dev` runs here, and link can look like the way back
+		// to the local app. It isn't: say what is, rather than offer to
+		// create a project on CargoForge.
+		a.printf("This folder runs on this machine with `cargoforge dev`, and there's no project %q on CargoForge.\n", name)
+		a.printf("To get back to the local app: `cargoforge dev attach` (or `cargoforge dev logs -f`, `dev ps`, `dev stats`).\n")
+		a.printf("To deploy it to CargoForge: `cargoforge link --create` makes the project, or `cargoforge up` makes it and deploys.\n")
+		return &exitCodeError{code: 1}
 	}
 	if project == nil {
 		if !*create && !a.confirm(fmt.Sprintf("There's no project %q. Create it?", name)) {
