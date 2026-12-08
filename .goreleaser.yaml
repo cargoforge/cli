@@ -1,6 +1,7 @@
 # Releases (docs/cli.md): push a tag like v1.0.0 and the release workflow
-# builds every platform, attaches the archives and checksums.txt to a GitHub
-# Release, and https://cargoforge.dev/install.sh picks them up.
+# builds every platform, attaches the archives, checksums.txt and its
+# signature (checksums.txt.sig) to a GitHub Release, and
+# https://cargoforge.dev/install.sh picks them up.
 version: 2
 project_name: cargoforge
 
@@ -26,6 +27,25 @@ archives:
 
 checksum:
   name_template: checksums.txt
+
+# ECDSA P-521 over SHA-512, DER-encoded: what install.sh checks with
+# `openssl dgst -sha512 -verify` and `cargoforge update` with Go's
+# ecdsa.VerifyASN1, against the public key in
+# internal/cli/release-signing-key.pem. The release workflow writes the
+# private key (secret RELEASE_SIGNING_KEY) to RELEASE_SIGNING_KEY_FILE.
+signs:
+  - id: checksums
+    artifacts: checksum
+    cmd: openssl
+    args:
+      - dgst
+      - -sha512
+      - -sign
+      - "{{ .Env.RELEASE_SIGNING_KEY_FILE }}"
+      - -out
+      - "${signature}"
+      - "${artifact}"
+    signature: "${artifact}.sig"
 
 changelog:
   use: github

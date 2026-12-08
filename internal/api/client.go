@@ -30,7 +30,7 @@ func New(baseURL, token string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		Token:   token,
-		HTTP:    &http.Client{Timeout: 60 * time.Second, Transport: Transport},
+		HTTP:    &http.Client{Timeout: 60 * time.Second, Transport: Transport, CheckRedirect: checkRedirect},
 	}
 }
 
@@ -112,6 +112,9 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any, hea
 		}
 		reader = bytes.NewReader(data)
 	}
+	if err := CheckURL(c.BaseURL); err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, reader)
 	if err != nil {
 		return err
@@ -154,13 +157,16 @@ func (c *Client) Post(ctx context.Context, path string, body, out any) error {
 // Stream opens a GET whose body the caller reads (server-sent events). It
 // has no overall timeout: the caller's context ends it.
 func (c *Client) Stream(ctx context.Context, path string) (*http.Response, error) {
+	if err := CheckURL(c.BaseURL); err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", UserAgent())
 	req.Header.Set("Accept", "text/event-stream")
-	resp, err := (&http.Client{Transport: Transport}).Do(req)
+	resp, err := (&http.Client{Transport: Transport, CheckRedirect: checkRedirect}).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't reach %s: %w", c.BaseURL, err)
 	}
@@ -173,6 +179,9 @@ func (c *Client) Stream(ctx context.Context, path string) (*http.Response, error
 
 // WebSocketURL turns an API path into a ws(s):// URL.
 func (c *Client) WebSocketURL(path string) (string, error) {
+	if err := CheckURL(c.BaseURL); err != nil {
+		return "", err
+	}
 	u, err := url.Parse(c.BaseURL + path)
 	if err != nil {
 		return "", err

@@ -349,9 +349,12 @@ func TestUpdateRefusesADownloadThatDoesntMatchItsChecksum(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		name = strings.TrimSuffix(name, ".tar.gz") + ".zip"
 	}
+	_, sign := useTestSigningKey(t)
+	sums := []byte(strings.Repeat("0", 64) + "  " + name + "\n")
 	releaseServer(t, "v1.4.0", map[string][]byte{
-		"checksums.txt": []byte(strings.Repeat("0", 64) + "  " + name + "\n"),
-		name:            []byte("not the archive"),
+		"checksums.txt":     sums,
+		"checksums.txt.sig": sign(sums),
+		name:                []byte("not the archive"),
 	})
 	withVersion(t, "1.3.2")
 

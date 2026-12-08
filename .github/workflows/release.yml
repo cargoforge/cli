@@ -15,9 +15,31 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      # A release is never published unsigned: no key, or a key that isn't
+      # the one compiled into the CLI, stops it here.
+      - name: Load the release signing key
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::The RELEASE_SIGNING_KEY secret is not set; releases must be signed." >&2
+            exit 1
+          fi
+          key="$RUNNER_TEMP/release-signing-key.pem"
+          umask 077
+          printf '%s\n' "$RELEASE_SIGNING_KEY" >"$key"
+          openssl pkey -in "$key" -pubout >"$RUNNER_TEMP/pub.pem"
+          if ! diff -q "$RUNNER_TEMP/pub.pem" internal/cli/release-signing-key.pem >/dev/null; then
+            echo "::error::RELEASE_SIGNING_KEY doesn't match internal/cli/release-signing-key.pem." >&2
+            exit 1
+          fi
+          echo "RELEASE_SIGNING_KEY_FILE=$key" >>"$GITHUB_ENV"
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release-signing-key.pem"

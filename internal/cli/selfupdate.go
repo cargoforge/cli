@@ -23,8 +23,9 @@ import (
 	"github.com/cargoforge/cli/internal/version"
 )
 
-// `cargoforge update`: the same release archives and checksums.txt that
-// install.sh uses (cli/.goreleaser.yaml), checked the same way.
+// `cargoforge update`: the same release archives, checksums.txt and its
+// signature that install.sh uses (cli/.goreleaser.yaml), checked the same
+// way (releasesig.go).
 
 const releaseRepo = "cargoforge/cli"
 
@@ -78,6 +79,17 @@ func (a *App) update(ctx context.Context, args []string) error {
 	sums, err := fetchBytes(ctx, downloadURL+"/"+tag+"/checksums.txt", 1<<20)
 	if err != nil {
 		return err
+	}
+	if signatureCheckSkipped() {
+		fmt.Fprintf(a.Err, "Warning: %s=1, so the release's signature is not checked.\n", skipSignatureEnv)
+	} else {
+		sig, err := fetchBytes(ctx, downloadURL+"/"+tag+"/checksums.txt.sig", 4<<10)
+		if err != nil {
+			return fmt.Errorf("couldn't download the release's signature: %w", err)
+		}
+		if err := verifyChecksumsSignature(sums, sig); err != nil {
+			return err
+		}
 	}
 	want := checksumFor(sums, name)
 	if want == "" {
