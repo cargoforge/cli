@@ -551,3 +551,48 @@ func TestUpWarnsWhenTheNewFileLeavesDataBehind(t *testing.T) {
 		t.Errorf("output lacks the warning:\n%s\n%s", r.out.String(), r.err.String())
 	}
 }
+
+func TestEgressOnOffAllowAndDisallow(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	f.project()
+	base := "/projects/" + projectID + "/egress"
+	state := map[string]any{
+		"policy": "allowlist", "can_turn_off": true, "declared_hosts": []string{"api.stripe.com"},
+		"allowed_hosts": []string{"smtp.resend.com"}, "default_deny": true,
+		"blocked": []map[string]any{{"address": "5.6.7.8", "port": 3333, "attempts": 4, "hostname": nil}},
+	}
+	f.json("GET "+base, 200, state)
+	f.json("PUT "+base, 200, map[string]any{"policy": "open", "can_turn_off": true})
+	f.json("POST "+base+"/hosts", 200, state)
+	f.json("DELETE "+base+"/hosts/smtp.resend.com", 200, state)
+
+	r := testApp(t, dir, "", "egress")
+	if r.code != 0 || !strings.Contains(r.out.String(), "api.stripe.com  (compose file)") ||
+		!strings.Contains(r.out.String(), "5.6.7.8 port 3333, 4 attempts") {
+		t.Fatalf("status: %s %s", r.out.String(), r.err.String())
+	}
+	if r := testApp(t, dir, "", "egress", "off"); r.code != 0 || !strings.Contains(r.out.String(), "Egress: open") {
+		t.Fatalf("off: %s %s", r.out.String(), r.err.String())
+	}
+	if got := f.body("PUT " + base)["policy"]; got != "open" {
+		t.Errorf("policy = %v", got)
+	}
+	if r := testApp(t, dir, "", "egress", "on"); r.code != 0 {
+		t.Fatalf("on: %s", r.err.String())
+	}
+	if got := f.body("PUT " + base)["policy"]; got != "allowlist" {
+		t.Errorf("policy = %v", got)
+	}
+	if r := testApp(t, dir, "", "egress", "allow", "smtp.resend.com"); r.code != 0 {
+		t.Fatalf("allow: %s", r.err.String())
+	}
+	if got := f.body("POST " + base + "/hosts")["host"]; got != "smtp.resend.com" {
+		t.Errorf("host = %v", got)
+	}
+	if r := testApp(t, dir, "", "egress", "disallow", "smtp.resend.com"); r.code != 0 {
+		t.Fatalf("disallow: %s", r.err.String())
+	}
+}

@@ -18,6 +18,7 @@ import (
 var subcommands = map[string][]string{
 	"dev":        {"up", "down", "logs", "ps", "attach", "stats", "shell", "exec", "restart", "build", "cron", "config", "env", "runtime"},
 	"env":        {"ls", "set", "unset"},
+	"egress":     {"status", "on", "off", "allow", "disallow"},
 	"cron":       {"ls", "run", "logs"},
 	"completion": {"bash", "zsh", "fish"},
 }

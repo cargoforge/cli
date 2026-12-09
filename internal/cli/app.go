@@ -78,6 +78,7 @@ func commands() []command {
 		{"end", "Delete a sandbox now", (*App).end},
 		{"open", "Open a service's address in the browser", (*App).open},
 		{"env", "List, set or unset the project's environment variables", (*App).env},
+		{"egress", "Show or change where the project's containers may connect to", (*App).egress},
 		{"cron", "List, run or read cron jobs", (*App).cron},
 		{"restart", "Restart the current deployment", lifecycle("restart")},
 		{"stop", "Stop the current deployment", lifecycle("stop")},
