@@ -80,6 +80,7 @@ func commands() []command {
 		{"env", "List, set or unset the project's environment variables", (*App).env},
 		{"egress", "Show or change where the project's containers may connect to", (*App).egress},
 		{"cron", "List, run or read cron jobs", (*App).cron},
+		{"dead-man", "Check in on an encrypted project, or set its dead-man switch", (*App).deadMan},
 		{"restart", "Restart the current deployment", lifecycle("restart")},
 		{"stop", "Stop the current deployment", lifecycle("stop")},
 		{"start", "Start the current deployment again", lifecycle("start")},
