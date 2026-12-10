@@ -228,7 +228,7 @@ func sandboxName(dir string) string {
 
 func (a *App) extend(ctx context.Context, args []string) error {
 	fs := a.flags("extend [--project NAME] DURATION", "extend [--project NAME] DURATION (like 30m)")
-	projectName := fs.String("project", "", "the sandbox's name or id (default: this folder's sandbox)")
+	projectName := projectFlag(fs, "the sandbox's name or id (default: this folder's sandbox)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -268,7 +268,7 @@ func (a *App) extend(ctx context.Context, args []string) error {
 
 func (a *App) end(ctx context.Context, args []string) error {
 	fs := a.flags("end [--project NAME] [--yes]", "end")
-	projectName := fs.String("project", "", "the sandbox's name or id (default: this folder's sandbox)")
+	projectName := projectFlag(fs, "the sandbox's name or id (default: this folder's sandbox)")
 	yes := fs.Bool("yes", false, "don't ask first")
 	if err := fs.Parse(args); err != nil {
 		return err

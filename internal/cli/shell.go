@@ -19,7 +19,7 @@ import (
 func (a *App) shell(ctx context.Context, args []string) error {
 	fs := a.flags("shell [service] [--root] [--project NAME]", "shell")
 	asRoot := fs.Bool("root", false, "as root, instead of the image's own user")
-	projectName := fs.String("project", "", "project name or id")
+	projectName := projectFlag(fs, "project name or id")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

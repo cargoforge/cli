@@ -106,6 +106,10 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	if args[0] == "--version" {
 		args[0] = "version"
 	}
+	if args[0] == "__complete" {
+		_ = a.complete(args[1:]) // for the completion scripts; never fails
+		return 0
+	}
 	for _, c := range commands() {
 		if c.name == args[0] {
 			err := c.run(a, ctx, args[1:])
@@ -163,6 +167,13 @@ func (a *App) client() (*api.Client, error) {
 		return nil, errors.New("not signed in: run `cargoforge login` (or set CARGOFORGE_TOKEN)")
 	}
 	return api.New(apiURL, token), nil
+}
+
+// projectFlag is --project, and -p for short.
+func projectFlag(fs *flag.FlagSet, usage string) *string {
+	p := fs.String("project", "", usage)
+	fs.StringVar(p, "p", "", "same as --project")
+	return p
 }
 
 func (a *App) printf(format string, args ...any) { fmt.Fprintf(a.Out, format, args...) }

@@ -19,7 +19,7 @@ import (
 
 func (a *App) status(ctx context.Context, args []string) error {
 	fs := a.flags("status [--project NAME] [--json]", "status")
-	projectName := fs.String("project", "", "project name or id")
+	projectName := projectFlag(fs, "project name or id")
 	asJSON := fs.Bool("json", false, "print the project, its current deployment and its addresses as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -66,7 +66,7 @@ func (a *App) status(ctx context.Context, args []string) error {
 
 func (a *App) open(ctx context.Context, args []string) error {
 	fs := a.flags("open [service] [--project NAME]", "open")
-	projectName := fs.String("project", "", "project name or id")
+	projectName := projectFlag(fs, "project name or id")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -121,7 +121,7 @@ func dedupe(names []string) []string {
 func lifecycle(action string) func(*App, context.Context, []string) error {
 	return func(a *App, ctx context.Context, args []string) error {
 		fs := a.flags(action+" [--project NAME]", action)
-		projectName := fs.String("project", "", "project name or id")
+		projectName := projectFlag(fs, "project name or id")
 		if err := fs.Parse(args); err != nil {
 			return err
 		}
@@ -153,8 +153,8 @@ func (a *App) logs(ctx context.Context, args []string) error {
 	fs := a.flags("logs [service] [-f] [--tail N] [--project NAME]", "logs")
 	follow := fs.Bool("f", false, "follow: keep showing new lines")
 	tail := fs.Int("tail", 0, "only the last N lines of each service")
-	projectName := fs.String("project", "", "project name or id")
-	if err := fs.Parse(interspersed(args, map[string]bool{"tail": true, "project": true})); err != nil {
+	projectName := projectFlag(fs, "project name or id")
+	if err := fs.Parse(interspersed(args, map[string]bool{"tail": true, "project": true, "p": true})); err != nil {
 		return err
 	}
 	client, err := a.client()
@@ -308,7 +308,7 @@ func (a *App) env(ctx context.Context, args []string) error {
 		args = []string{"ls"}
 	}
 	fs := a.flags(usage, "env")
-	projectName := fs.String("project", "", "project name or id")
+	projectName := projectFlag(fs, "project name or id")
 	asJSON := fs.Bool("json", false, "with ls: print the names as JSON")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err

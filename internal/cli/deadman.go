@@ -42,7 +42,7 @@ func (a *App) deadMan(ctx context.Context, args []string) error {
 		interval, rest = rest[0], rest[1:]
 	}
 	fs := a.flags(usage, "dead-man")
-	projectName := fs.String("project", "", "project name or id")
+	projectName := projectFlag(fs, "project name or id")
 	asJSON := fs.Bool("json", false, "print the switch's state as JSON")
 	if err := fs.Parse(rest); err != nil {
 		return err

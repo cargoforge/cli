@@ -30,7 +30,7 @@ func newKey(prefix string) string {
 func (a *App) up(ctx context.Context, args []string) error {
 	fs := a.flags("up [-f compose.yml] [--project NAME] [--ttl 30m] [--detach] [--yes]", "up")
 	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
-	projectName := fs.String("project", "", "project name or id (default: the one this folder is linked to)")
+	projectName := projectFlag(fs, "project name or id (default: the one this folder is linked to)")
 	detach := fs.Bool("detach", false, "don't wait for the deployment to finish")
 	yes := fs.Bool("yes", false, "create the project without asking, if this folder has none")
 	ttlFlag := fs.String("ttl", "", "deploy to a sandbox that deletes itself this long from now, like 30m (up to 1h); again extends it")

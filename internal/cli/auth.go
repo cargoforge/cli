@@ -136,10 +136,21 @@ func (a *App) whoami(ctx context.Context, args []string) error {
 // Projects -----------------------------------------------------------------
 
 func (a *App) projects(ctx context.Context, args []string) error {
-	fs := a.flags("projects [--json]", "projects")
+	fs := a.flags("projects [NAME] [--json]", "projects [NAME] [--json]")
 	asJSON := fs.Bool("json", false, "print them as JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(interspersed(args, nil)); err != nil {
 		return err
+	}
+	if fs.NArg() > 1 {
+		return errors.New("usage: cargoforge projects [NAME]")
+	}
+	if fs.NArg() == 1 {
+		// One project: what `status` shows for it.
+		statusArgs := []string{"--project", fs.Arg(0)}
+		if *asJSON {
+			statusArgs = append(statusArgs, "--json")
+		}
+		return a.status(ctx, statusArgs)
 	}
 	client, err := a.client()
 	if err != nil {

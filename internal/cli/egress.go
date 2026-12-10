@@ -40,7 +40,7 @@ func (a *App) egress(ctx context.Context, args []string) error {
 		args = []string{"status"}
 	}
 	fs := a.flags(usage, "egress")
-	projectName := fs.String("project", "", "project name or id")
+	projectName := projectFlag(fs, "project name or id")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err

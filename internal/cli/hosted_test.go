@@ -407,7 +407,7 @@ func TestExtractAndReplaceTheBinary(t *testing.T) {
 
 func TestCompletionScripts(t *testing.T) {
 	r := testApp(t, t.TempDir(), "", "completion", "bash")
-	if r.code != 0 || !strings.Contains(r.out.String(), "-F _cargoforge cargoforge") || !strings.Contains(r.out.String(), "rollback") {
+	if r.code != 0 || !strings.Contains(r.out.String(), "-F _cargoforge cargoforge") || !strings.Contains(r.out.String(), "__complete") {
 		t.Fatalf("bash: exit %d, out %q", r.code, r.out.String())
 	}
 	if bash, err := exec.LookPath("bash"); err == nil {
@@ -419,7 +419,7 @@ func TestCompletionScripts(t *testing.T) {
 	}
 	for _, shell := range []string{"zsh", "fish"} {
 		r := testApp(t, t.TempDir(), "", "completion", shell)
-		if r.code != 0 || !strings.Contains(r.out.String(), "shell") || !strings.Contains(r.out.String(), "validate") {
+		if r.code != 0 || !strings.Contains(r.out.String(), "__complete") {
 			t.Errorf("%s: exit %d, out %q", shell, r.code, r.out.String())
 		}
 	}

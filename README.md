@@ -37,11 +37,11 @@ first time), waits until it's running, and prints its public addresses.
 | `env ls` / `env set K=V` / `env unset K` | Environment variables (write-only values) |
 | `cron ls` / `cron run NAME` / `cron logs NAME` | Cron jobs |
 | `restart` / `stop` / `start` | The current deployment |
-| `projects` / `link [name]` | Your projects; which one this folder deploys to |
+| `projects [NAME]` / `link [name]` | Your projects (or one project's status); which one this folder deploys to |
 | `update [--check]` | Install the newest release, checked against its checksum |
 | `completion bash\|zsh\|fish` | Tab completion script |
 
-`status`, `projects`, `deployments`, `env ls` and `validate` take `--json`.
+`status`, `projects`, `deployments`, `env ls` and `validate` take `--json`. `-p NAME` is short for `--project NAME`.
 
 Full docs: https://docs.cargoforge.dev/automate/cli/
 

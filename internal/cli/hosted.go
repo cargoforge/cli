@@ -35,7 +35,7 @@ func (a *App) printJSON(v any) error {
 func (a *App) validate(ctx context.Context, args []string) error {
 	fs := a.flags("validate [-f compose.yml] [--project NAME] [--json]", "validate")
 	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
-	projectName := fs.String("project", "", "project name or id (default: the one this folder is linked to)")
+	projectName := projectFlag(fs, "project name or id (default: the one this folder is linked to)")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -109,7 +109,7 @@ func (a *App) validate(ctx context.Context, args []string) error {
 
 func (a *App) deployments(ctx context.Context, args []string) error {
 	fs := a.flags("deployments [--project NAME] [--json] [-n N]", "deployments")
-	projectName := fs.String("project", "", "project name or id")
+	projectName := projectFlag(fs, "project name or id")
 	asJSON := fs.Bool("json", false, "print them as JSON")
 	limit := fs.Int("n", 10, "how many to show, newest first (0 for all)")
 	if err := fs.Parse(args); err != nil {
@@ -176,9 +176,9 @@ func listDeployments(ctx context.Context, client *api.Client, project *api.Proje
 
 func (a *App) rollback(ctx context.Context, args []string) error {
 	fs := a.flags("rollback [VERSION] [--project NAME] [--detach]", "rollback")
-	projectName := fs.String("project", "", "project name or id")
+	projectName := projectFlag(fs, "project name or id")
 	detach := fs.Bool("detach", false, "don't wait for it to finish")
-	if err := fs.Parse(interspersed(args, map[string]bool{"project": true})); err != nil {
+	if err := fs.Parse(interspersed(args, map[string]bool{"project": true, "p": true})); err != nil {
 		return err
 	}
 	if fs.NArg() > 1 {
@@ -250,7 +250,7 @@ const execDefaultTimeout = 5 * time.Minute
 
 func (a *App) execRemote(ctx context.Context, args []string) error {
 	fs := a.flags("exec [--project NAME] [--timeout 5m] SERVICE COMMAND...", "exec")
-	projectName := fs.String("project", "", "project name or id")
+	projectName := projectFlag(fs, "project name or id")
 	timeout := fs.Duration("timeout", execDefaultTimeout, "stop the command after this long")
 	if err := fs.Parse(args); err != nil {
 		return err
