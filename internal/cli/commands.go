@@ -50,6 +50,12 @@ func (a *App) status(ctx context.Context, args []string) error {
 	if project.ExpiresAt != nil {
 		a.printf("  sandbox, deleted %s\n", expiryText(*project.ExpiresAt))
 	}
+	if project.Status == "parked" && project.ParkedBy != nil && *project.ParkedBy == "system" {
+		a.printf("  archived because it wasn't used for a while; bring it back with `cargoforge restore`\n")
+	} else if project.IdleArchiveAt != nil {
+		a.printf("  will be archived on %s because it isn't being used; `cargoforge keep` keeps it\n",
+			project.IdleArchiveAt.Local().Format("Jan 2"))
+	}
 	d, err := currentDeployment(ctx, client, project)
 	if err != nil {
 		a.printf("  %s\n", err)

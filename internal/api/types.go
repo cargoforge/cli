@@ -10,6 +10,11 @@ type Project struct {
 	Status string `json:"status"`
 	// ExpiresAt is set for a sandbox: when it's deleted.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// ParkedBy is "owner" or "system" (archived for being idle) while the
+	// project is parked; IdleArchiveAt is when idle archiving will park it,
+	// set once the owner has been warned.
+	ParkedBy      *string    `json:"parked_by,omitempty"`
+	IdleArchiveAt *time.Time `json:"idle_archive_at,omitempty"`
 }
 
 type Deployment struct {

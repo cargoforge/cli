@@ -22,6 +22,7 @@ var subcommands = map[string][]string{
 	"egress":     {"status", "on", "off", "allow", "disallow"},
 	"cron":       {"ls", "run", "logs"},
 	"dead-man":   {"status", "check-in", "on", "off"},
+	"domains":    {"ls", "add", "rm", "edge"},
 	"completion": {"bash", "zsh", "fish"},
 }
 

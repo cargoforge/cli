@@ -54,6 +54,8 @@ const (
 	kEnvKey
 	kCronJob
 	kEgressHost
+	kDomain // the project's custom domains
+	kOnOff
 	kEngine
 	kTTL
 )
@@ -130,6 +132,19 @@ func completionSpecs() map[string]cmdSpec {
 			return kNone
 		}},
 		"dead-man": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["dead-man"]},
+		"domains": {flags: projectFlags(map[string]valueKind{"json": kBool, "service": kService, "yes": kBool}),
+			subs: subcommands["domains"],
+			args: func(sub string, n int) valueKind {
+				switch {
+				case (sub == "rm" || sub == "edge") && n == 0:
+					return kDomain
+				case sub == "edge" && n == 1:
+					return kOnOff
+				}
+				return kNone
+			}},
+		"keep":    {flags: projectFlags(nil)},
+		"restore": {flags: projectFlags(nil)},
 		"dev": {
 			flags: map[string]valueKind{
 				"f": kFile, "engine": kEngine, "fresh": kBool, "dir": kDir, "detach": kBool, "no-watch": kBool,
@@ -367,6 +382,8 @@ func (c *completer) values(kind valueKind, cur, prefix string) ([]candidate, boo
 		out = words2cands([]string{"docker", "podman", "nerdctl", "builtin"})
 	case kTTL:
 		out = words2cands([]string{"15m", "30m", "1h"})
+	case kOnOff:
+		out = words2cands([]string{"on", "off"})
 	case kProject, kSandbox:
 		for _, p := range c.projectList() {
 			if kind == kSandbox && p.ExpiresAt == nil {
@@ -441,6 +458,15 @@ func (c *completer) values(kind valueKind, cur, prefix string) ([]candidate, boo
 					desc += ", " + *j.ProjectName
 				}
 				out = append(out, candidate{j.Name, desc})
+			}
+		}
+	case kDomain:
+		if p := c.currentProject(); p != nil {
+			var list []customDomain
+			if c.get("/projects/"+api.Escape(p.ID)+"/custom-domains", &list) {
+				for _, d := range list {
+					out = append(out, candidate{d.Hostname, d.ServiceName})
+				}
 			}
 		}
 	case kEgressHost:

@@ -1,0 +1,52 @@
+package cli
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/cargoforge/cli/internal/api"
+)
+
+// keep and restore -------------------------------------------------------------
+//
+// Idle archiving (docs/idle-archiving.md) parks Freight projects nobody has
+// used for a while, after a warning. `keep` cancels a pending archive (the
+// dashboard's "Keep it"); `restore` brings back a parked or archived project
+// (unpark). Behind the cli_domains_and_restore feature flag.
+
+func (a *App) keep(ctx context.Context, args []string) error {
+	return a.projectAction(ctx, args, "keep", "`cargoforge keep`", func(p *api.Project) {
+		a.printf("Kept %s: it won't be archived.\n", p.Name)
+	})
+}
+
+func (a *App) restore(ctx context.Context, args []string) error {
+	return a.projectAction(ctx, args, "unpark", "`cargoforge restore`", func(p *api.Project) {
+		a.printf("Restoring %s from its backup. It's back in a few minutes; see `cargoforge status`.\n", p.Name)
+	})
+}
+
+func (a *App) projectAction(ctx context.Context, args []string, action, what string, done func(*api.Project)) error {
+	fs := a.flags(action+" [--project NAME]", action)
+	projectName := projectFlag(fs, "project name or id")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	client, err := a.client()
+	if err != nil {
+		return err
+	}
+	if err := requireFlag(ctx, client, domainsFlag, what); err != nil {
+		return err
+	}
+	project, err := a.resolveProject(ctx, client, *projectName)
+	if err != nil {
+		return err
+	}
+	var updated api.Project
+	if err := client.Do(ctx, http.MethodPost, "/projects/"+api.Escape(project.ID)+"/"+action, nil, &updated, nil); err != nil {
+		return err
+	}
+	done(&updated)
+	return nil
+}
