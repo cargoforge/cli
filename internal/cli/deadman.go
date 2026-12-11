@@ -2,12 +2,18 @@ package cli
 
 import (
 	"context"
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/term"
 
 	"github.com/cargoforge/cli/internal/api"
 )
@@ -25,11 +31,14 @@ type encryptionStatus struct {
 	IntervalHours *int       `json:"dead_man_interval_hours"`
 	CheckedInAt   *time.Time `json:"dead_man_checked_in_at"`
 	Deadline      *time.Time `json:"dead_man_deadline"`
+	CanWeaken     bool       `json:"dead_man_can_weaken"`
+	KeyID         *string    `json:"encryption_key_id"`
 }
 
 func (a *App) deadMan(ctx context.Context, args []string) error {
 	usage := "dead-man [status | check-in | on INTERVAL | off] [--project NAME] [--json]\n\n" +
-		"  INTERVAL is how long it waits for a check-in, from 24h to 90d (like 7d or 36h)."
+		"  INTERVAL is how long it waits for a check-in, from 24h to 90d (like 7d or 36h).\n" +
+		"  A longer interval or off asks for the passphrase (--passphrase-file, --recovery-key)."
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		args = append([]string{"status"}, args...)
 	}
@@ -44,6 +53,8 @@ func (a *App) deadMan(ctx context.Context, args []string) error {
 	fs := a.flags(usage, "dead-man")
 	projectName := projectFlag(fs, "project name or id")
 	asJSON := fs.Bool("json", false, "print the switch's state as JSON")
+	passphraseFile := fs.String("passphrase-file", "", "read the passphrase (or with --recovery-key, the recovery key) from this file, for a longer interval or off")
+	useRecovery := fs.Bool("recovery-key", false, "give the recovery key instead of the passphrase")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -62,14 +73,37 @@ func (a *App) deadMan(ctx context.Context, args []string) error {
 		err = client.Get(ctx, base, &st)
 	case "check-in", "checkin":
 		err = client.Post(ctx, base+"/check-in", nil, &st)
-	case "on":
-		hours, perr := parseInterval(interval)
-		if perr != nil {
-			return perr
+	case "on", "off":
+		body := map[string]any{"dead_man_interval_hours": nil}
+		var hours int
+		if sub == "on" {
+			var perr error
+			if hours, perr = parseInterval(interval); perr != nil {
+				return perr
+			}
+			body["dead_man_interval_hours"] = hours
 		}
-		err = client.Do(ctx, http.MethodPut, base+"/settings", map[string]any{"dead_man_interval_hours": hours}, &st, nil)
-	case "off":
-		err = client.Do(ctx, http.MethodPut, base+"/settings", map[string]any{"dead_man_interval_hours": nil}, &st, nil)
+		var current encryptionStatus
+		if err := client.Get(ctx, base, &current); err != nil {
+			return deadManError(err, project.Name)
+		}
+		// A longer interval or off needs the passphrase (or recovery key):
+		// its check token is derived here, and the secret never leaves.
+		if current.IntervalHours != nil && (sub == "off" || hours > *current.IntervalHours) {
+			if !current.CanWeaken || current.KeyID == nil {
+				return fmt.Errorf("%s was made before a longer interval or turning it off needed the passphrase: lock it and unlock it once, then try again", project.Name)
+			}
+			secret, serr := a.readDeadManSecret(*passphraseFile, *useRecovery)
+			if serr != nil {
+				return serr
+			}
+			proof, perr := deadManProof(secret, *current.KeyID)
+			if perr != nil {
+				return perr
+			}
+			body["dead_man_proof"] = proof
+		}
+		err = client.Do(ctx, http.MethodPut, base+"/settings", body, &st, nil)
 	default:
 		return fmt.Errorf("unknown dead-man command %q: use status, check-in, on INTERVAL or off", sub)
 	}
@@ -148,8 +182,77 @@ func deadManError(err error, name string) error {
 	switch {
 	case api.IsCode(err, "not_encrypted"):
 		return fmt.Errorf("%s isn't encrypted: the dead-man switch is only for encrypted projects", name)
+	case api.IsCode(err, "wrong_secret"):
+		return errors.New("that isn't the project's passphrase or recovery key")
 	case api.IsCode(err, "not_enabled"):
 		return fmt.Errorf("%s's dead-man switch is off; turn it on with `cargoforge dead-man on 7d`", name)
 	}
 	return err
+}
+
+// readDeadManSecret reads the passphrase or recovery key: from a file, or
+// typed without echo at a terminal.
+func (a *App) readDeadManSecret(file string, recovery bool) (string, error) {
+	what := "passphrase"
+	if recovery {
+		what = "recovery key"
+	}
+	if file != "" {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimRight(string(data), "\r\n"), nil
+	}
+	if !a.Interactive {
+		return "", fmt.Errorf("a longer interval or turning it off needs the project's %s: use --passphrase-file", what)
+	}
+	fmt.Fprintf(a.Out, "The project's %s (it stays on this computer): ", what)
+	if f, ok := a.In.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		secret, err := term.ReadPassword(int(f.Fd()))
+		fmt.Fprintln(a.Out)
+		return string(secret), err
+	}
+	line, _ := a.in.ReadString('\n')
+	return strings.TrimRight(line, "\r\n"), nil
+}
+
+const recoveryAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+// normalizedRecoveryKey is a recovery key as made, from one typed loosely
+// (lowercase, spaces, no dashes); "" if it can't be one.
+func normalizedRecoveryKey(secret string) string {
+	var chars []rune
+	for _, c := range strings.ToUpper(secret) {
+		if !strings.ContainsRune(" -\t\n", c) {
+			chars = append(chars, c)
+		}
+	}
+	if len(chars) != 25 {
+		return ""
+	}
+	for _, c := range chars {
+		if !strings.ContainsRune(recoveryAlphabet, c) {
+			return ""
+		}
+	}
+	parts := make([]string, 0, 5)
+	for i := 0; i < 25; i += 5 {
+		parts = append(parts, string(chars[i:i+5]))
+	}
+	return strings.Join(parts, "-")
+}
+
+// deadManProof is the dead-man switch's check token (the backend's
+// encryption_crypto.dead_man_token), base64: PBKDF2 of the secret with a
+// salt of its own, so it can't unwrap the project key.
+func deadManProof(secret, keyID string) (string, error) {
+	if r := normalizedRecoveryKey(secret); r != "" {
+		secret = r
+	}
+	token, err := pbkdf2.Key(sha256.New, secret, []byte("cargoforge-dead-man-v1:"+keyID), 600_000, 32)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(token), nil
 }
