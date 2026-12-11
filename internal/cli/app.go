@@ -81,6 +81,7 @@ func commands() []command {
 		{"egress", "Show or change where the project's containers may connect to", (*App).egress},
 		{"cron", "List, run or read cron jobs", (*App).cron},
 		{"dead-man", "Check in on an encrypted project, or set its dead-man switch", (*App).deadMan},
+		{"locked-page", "What visitors see while an encrypted project is locked", (*App).lockedPage},
 		{"domains", "List, add or remove custom domains, and turn Edge on or off", (*App).domains},
 		{"keep", "Keep a project that's due to be archived for being idle", (*App).keep},
 		{"restore", "Bring back a parked or archived project", (*App).restore},

@@ -17,13 +17,14 @@ import (
 
 // subcommands are the words that can follow a command.
 var subcommands = map[string][]string{
-	"dev":        {"up", "down", "logs", "ps", "attach", "stats", "shell", "exec", "restart", "build", "cron", "config", "env", "runtime"},
-	"env":        {"ls", "set", "unset"},
-	"egress":     {"status", "on", "off", "allow", "disallow"},
-	"cron":       {"ls", "run", "logs"},
-	"dead-man":   {"status", "check-in", "on", "off"},
-	"domains":    {"ls", "add", "rm", "edge"},
-	"completion": {"bash", "zsh", "fish"},
+	"dev":         {"up", "down", "logs", "ps", "attach", "stats", "shell", "exec", "restart", "build", "cron", "config", "env", "runtime"},
+	"env":         {"ls", "set", "unset"},
+	"egress":      {"status", "on", "off", "allow", "disallow"},
+	"cron":        {"ls", "run", "logs"},
+	"dead-man":    {"status", "check-in", "on", "off"},
+	"locked-page": {"show", "set", "clear"},
+	"domains":     {"ls", "add", "rm", "edge"},
+	"completion":  {"bash", "zsh", "fish"},
 }
 
 func (a *App) completion(_ context.Context, args []string) error {
