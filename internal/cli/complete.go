@@ -88,7 +88,7 @@ func completionSpecs() map[string]cmdSpec {
 	sandboxFlags := map[string]valueKind{"project": kSandbox, "p": kSandbox}
 	return map[string]cmdSpec{
 		"login":    {flags: map[string]valueKind{"api-url": kFree, "no-browser": kBool}},
-		"up":       {flags: projectFlags(map[string]valueKind{"f": kFile, "detach": kBool, "yes": kBool, "ttl": kTTL})},
+		"up":       {flags: projectFlags(map[string]valueKind{"f": kFile, "detach": kBool, "yes": kBool, "ttl": kTTL, "region": kFree})},
 		"validate": {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
 		"status":   {flags: projectFlags(map[string]valueKind{"json": kBool})},
 		"logs":     {flags: projectFlags(map[string]valueKind{"f": kBool, "tail": kFree}), args: first(kService)},
@@ -108,7 +108,8 @@ func completionSpecs() map[string]cmdSpec {
 		"deployments": {flags: projectFlags(map[string]valueKind{"json": kBool, "n": kFree})},
 		"rollback":    {flags: projectFlags(map[string]valueKind{"detach": kBool}), args: first(kVersion)},
 		"projects":    {flags: map[string]valueKind{"json": kBool}, args: first(kProject)},
-		"link":        {flags: map[string]valueKind{"create": kBool}, args: first(kProject)},
+		"link":        {flags: map[string]valueKind{"create": kBool, "region": kFree}, args: first(kProject)},
+		"regions":     {flags: map[string]valueKind{"json": kBool}},
 		"update":      {flags: map[string]valueKind{"check": kBool}},
 		"completion":  {subs: subcommands["completion"]},
 		"env": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["env"],

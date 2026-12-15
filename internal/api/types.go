@@ -15,6 +15,8 @@ type Project struct {
 	// set once the owner has been warned.
 	ParkedBy      *string    `json:"parked_by,omitempty"`
 	IdleArchiveAt *time.Time `json:"idle_archive_at,omitempty"`
+	// PreferredRegion is the region the project was created in, if any.
+	PreferredRegion *string `json:"preferred_region,omitempty"`
 }
 
 type Deployment struct {

@@ -28,11 +28,12 @@ func newKey(prefix string) string {
 }
 
 func (a *App) up(ctx context.Context, args []string) error {
-	fs := a.flags("up [-f compose.yml] [--project NAME] [--ttl 30m] [--detach] [--yes]", "up")
+	fs := a.flags("up [-f compose.yml] [--project NAME] [--region ID] [--ttl 30m] [--detach] [--yes]", "up")
 	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
 	projectName := projectFlag(fs, "project name or id (default: the one this folder is linked to)")
 	detach := fs.Bool("detach", false, "don't wait for the deployment to finish")
 	yes := fs.Bool("yes", false, "create the project without asking, if this folder has none")
+	region := fs.String("region", "", "when this creates the project: the region to run in (see `cargoforge regions`)")
 	ttlFlag := fs.String("ttl", "", "deploy to a sandbox that deletes itself this long from now, like 30m (up to 1h); again extends it")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -43,6 +44,9 @@ func (a *App) up(ctx context.Context, args []string) error {
 		if ttl, err = parseTTL(*ttlFlag); err != nil {
 			return fmt.Errorf("--ttl: %w", err)
 		}
+	}
+	if *region != "" && ttl > 0 {
+		return errors.New("--region can't be combined with --ttl: a sandbox runs wherever there's room")
 	}
 	client, err := a.client()
 	if err != nil {
@@ -62,7 +66,7 @@ func (a *App) up(ctx context.Context, args []string) error {
 	if ttl > 0 {
 		project, err = a.sandboxForUp(ctx, client, *projectName, filepath.Dir(path), ttl)
 	} else {
-		project, err = a.projectForUp(ctx, client, *projectName, filepath.Dir(path), *yes)
+		project, err = a.projectForUp(ctx, client, *projectName, filepath.Dir(path), *region, *yes)
 	}
 	if err != nil {
 		return err
@@ -101,10 +105,20 @@ func (a *App) sandboxHint(project *api.Project) {
 }
 
 // projectForUp is the project to deploy to; with none linked, it offers to
-// create one named after the folder and links it.
-func (a *App) projectForUp(ctx context.Context, client *api.Client, flagValue, dir string, yes bool) (*api.Project, error) {
+// create one named after the folder and links it. region is only used when
+// it creates the project: a region is chosen at creation.
+func (a *App) projectForUp(ctx context.Context, client *api.Client, flagValue, dir, region string, yes bool) (*api.Project, error) {
+	if region != "" {
+		if err := checkRegion(ctx, client, region); err != nil {
+			return nil, err
+		}
+	}
 	if flagValue != "" || os.Getenv("CARGOFORGE_PROJECT") != "" {
-		return a.resolveProject(ctx, client, flagValue)
+		project, err := a.resolveProject(ctx, client, flagValue)
+		if err != nil {
+			return nil, err
+		}
+		return project, regionMatches(project, region)
 	}
 	link, err := readLink(a.Dir)
 	if err != nil {
@@ -113,7 +127,11 @@ func (a *App) projectForUp(ctx context.Context, client *api.Client, flagValue, d
 	if link != nil {
 		// The linked project, even while the folder has a sandbox: that
 		// takes `up --ttl`.
-		return a.linkedProject(ctx, client)
+		project, err := a.linkedProject(ctx, client)
+		if err != nil {
+			return nil, err
+		}
+		return project, regionMatches(project, region)
 	}
 	name := defaultProjectName(dir)
 	existing, err := findProject(ctx, client, name)
@@ -121,6 +139,9 @@ func (a *App) projectForUp(ctx context.Context, client *api.Client, flagValue, d
 		return nil, err
 	}
 	if existing != nil {
+		if err := regionMatches(existing, region); err != nil {
+			return nil, err
+		}
 		if !yes && !a.confirm(fmt.Sprintf("Deploy to your existing project %q?", existing.Name)) {
 			return nil, errors.New("not deployed: pick a project with --project, or `cargoforge link`")
 		}
@@ -132,7 +153,7 @@ func (a *App) projectForUp(ctx context.Context, client *api.Client, flagValue, d
 	if !yes && !a.confirm(fmt.Sprintf("This folder isn't linked to a project. Create %q?", name)) {
 		return nil, errors.New("not deployed: run with --yes to create the project, or `cargoforge link NAME`")
 	}
-	project, err := createProject(ctx, client, name)
+	project, err := createProject(ctx, client, name, region)
 	if err != nil {
 		return nil, err
 	}

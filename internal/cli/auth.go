@@ -186,14 +186,20 @@ func (a *App) projects(ctx context.Context, args []string) error {
 }
 
 func (a *App) link(ctx context.Context, args []string) error {
-	fs := a.flags("link [project name or id]", "link")
+	fs := a.flags("link [project name or id] [--create] [--region ID]", "link")
 	create := fs.Bool("create", false, "create the project if there's none by that name")
-	if err := fs.Parse(args); err != nil {
+	region := fs.String("region", "", "when this creates the project: the region to run in (see `cargoforge regions`)")
+	if err := fs.Parse(interspersed(args, map[string]bool{"region": true})); err != nil {
 		return err
 	}
 	client, err := a.client()
 	if err != nil {
 		return err
+	}
+	if *region != "" {
+		if err := checkRegion(ctx, client, *region); err != nil {
+			return err
+		}
 	}
 	name := strings.TrimSpace(strings.Join(fs.Args(), " "))
 	if name == "" {
@@ -216,11 +222,13 @@ func (a *App) link(ctx context.Context, args []string) error {
 		if !*create && !a.confirm(fmt.Sprintf("There's no project %q. Create it?", name)) {
 			return fmt.Errorf("no project %q (use --create to make it)", name)
 		}
-		project, err = createProject(ctx, client, name)
+		project, err = createProject(ctx, client, name, *region)
 		if err != nil {
 			return err
 		}
 		a.printf("Created project %s.\n", project.Name)
+	} else if err := regionMatches(project, *region); err != nil {
+		return err
 	}
 	if err := writeLink(a.Dir, projectLink{ProjectID: project.ID, Name: project.Name}); err != nil {
 		return err

@@ -91,6 +91,7 @@ func commands() []command {
 		{"deployments", "List the project's versions", (*App).deployments},
 		{"rollback", "Deploy an earlier version again", (*App).rollback},
 		{"projects", "List your projects", (*App).projects},
+		{"regions", "List the regions a new project can run in", (*App).regions},
 		{"link", "Link this folder to a project (or create one)", (*App).link},
 		{"version", "Show the CLI's version", (*App).versionCmd},
 		{"update", "Update the CLI to the newest release", (*App).update},

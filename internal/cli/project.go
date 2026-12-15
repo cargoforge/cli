@@ -90,9 +90,14 @@ func findProject(ctx context.Context, client *api.Client, nameOrID string) (*api
 	return nil, nil
 }
 
-func createProject(ctx context.Context, client *api.Client, name string) (*api.Project, error) {
+// createProject makes a project; region "" means no preference.
+func createProject(ctx context.Context, client *api.Client, name, region string) (*api.Project, error) {
+	body := map[string]string{"name": name}
+	if region != "" {
+		body["preferred_region"] = region
+	}
 	var project api.Project
-	err := client.Do(ctx, http.MethodPost, "/projects", map[string]string{"name": name}, &project,
+	err := client.Do(ctx, http.MethodPost, "/projects", body, &project,
 		map[string]string{"Idempotency-Key": newKey("cli-create-")})
 	if err != nil {
 		return nil, err
