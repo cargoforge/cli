@@ -285,6 +285,32 @@ func TestUpCreatesTheProjectDeploysWithEnvFilesAndShowsTheAddress(t *testing.T) 
 	}
 }
 
+func TestUpShowsImagePathsThatArentKept(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := filepath.Join(t.TempDir(), "shop")
+	writeFile(t, dir, "compose.yaml", "services:\n  cache:\n    image: redis:7\n")
+	f.json("GET /projects", 200, []any{})
+	f.json("POST /projects", 201, map[string]any{"id": projectID, "name": "shop", "status": "active"})
+	f.project()
+	f.json("POST /projects/"+projectID+"/deployments/validate", 200, map[string]any{"valid": true, "errors": []string{}, "notices": []string{}})
+	f.json("POST /projects/"+projectID+"/deployments", 201, map[string]any{"id": deploymentID, "version": 3})
+	f.json("GET /projects/"+projectID+"/deployments/"+deploymentID, 200, map[string]any{
+		"id": deploymentID, "version": 3, "status": "running", "desired_state": "running", "actual_state": "running",
+		"image_path_notices": []string{"cache's image keeps data in /data, but no volume covers it."},
+	})
+	f.json("GET /projects/"+projectID+"/endpoints", 200, []map[string]any{})
+
+	r := testApp(t, dir, "", "up", "--yes")
+
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s\n%s", r.code, r.err.String(), r.out.String())
+	}
+	if out := r.out.String(); !strings.Contains(out, "Deployed.\nNote: cache's image keeps data in /data") {
+		t.Errorf("output lacks the image path notice:\n%s", out)
+	}
+}
+
 func TestUpWithoutAProjectAndNoOneToAskStops(t *testing.T) {
 	f := newFakeAPI(t)
 	signedIn(t, f)

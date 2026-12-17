@@ -34,6 +34,10 @@ type Deployment struct {
 	CreatedAt      time.Time `json:"created_at"`
 	RollbackOf     *int      `json:"rollback_of_version"`
 	CanRollBack    bool      `json:"can_roll_back"`
+	// ImagePathNotices names paths an image keeps data in that no volume
+	// covers, so it isn't kept (docs/stateless.md). Empty while the
+	// image_volume_notice flag is off.
+	ImagePathNotices []string `json:"image_path_notices,omitempty"`
 }
 
 // ExecRun is a command run in a sandbox (POST /projects/{id}/exec).

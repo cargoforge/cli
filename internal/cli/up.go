@@ -327,9 +327,11 @@ func (a *App) waitAndReport(ctx context.Context, client *api.Client, project *ap
 	switch d.ActualState {
 	case "running":
 		a.printf("Deployed.\n")
+		a.printImagePathNotices(d)
 		return a.printEndpoints(ctx, client, project)
 	case "degraded":
 		a.printf("Deployed, but not every service is healthy: %s\n", d.Problem())
+		a.printImagePathNotices(d)
 		_ = a.printEndpoints(ctx, client, project)
 		return errors.New("see `cargoforge logs SERVICE` for what went wrong")
 	default:
@@ -338,6 +340,14 @@ func (a *App) waitAndReport(ctx context.Context, client *api.Client, project *ap
 			problem = "the deployment ended up " + d.ActualState
 		}
 		return fmt.Errorf("%s\nSee `cargoforge logs` for more", problem)
+	}
+}
+
+// printImagePathNotices says which image paths aren't kept (no volume
+// covers them), once the deploy has settled.
+func (a *App) printImagePathNotices(d api.Deployment) {
+	for _, notice := range d.ImagePathNotices {
+		a.printf("Note: %s\n", notice)
 	}
 }
 
