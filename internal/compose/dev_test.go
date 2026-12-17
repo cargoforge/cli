@@ -121,11 +121,16 @@ services:
       replicas: 3
     x-cargoforge:
       storage_limit_gb: 5
+      scratch_limit_mb: 512
 `, DevOptions{})
 	if got := svcs["web"]["deploy"].(map[string]any)["replicas"]; got != 1 {
 		t.Errorf("replicas = %v", got)
 	}
-	want := []string{"web runs 1 copy here, not 3.", "web: x-cargoforge.storage_limit_gb isn't enforced here."}
+	want := []string{
+		"web runs 1 copy here, not 3.",
+		"web: x-cargoforge.storage_limit_gb isn't enforced here.",
+		"web: x-cargoforge.scratch_limit_mb isn't enforced here.",
+	}
 	if !reflect.DeepEqual(plan.Notes, want) {
 		t.Errorf("notes = %q", plan.Notes)
 	}

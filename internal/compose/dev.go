@@ -146,9 +146,11 @@ func Dev(p string, opts DevOptions) (*DevPlan, error) {
 			o["deploy"] = newDeploy
 		}
 
-		if x["storage_limit_gb"] != nil {
-			plan.Notes = append(plan.Notes, fmt.Sprintf(
-				"%s: x-cargoforge.storage_limit_gb isn't enforced here.", name))
+		for _, key := range []string{"storage_limit_gb", "scratch_limit_mb"} {
+			if x[key] != nil {
+				plan.Notes = append(plan.Notes, fmt.Sprintf(
+					"%s: x-cargoforge.%s isn't enforced here.", name, key))
+			}
 		}
 
 		// Live reload: a service that builds from a folder and has no
