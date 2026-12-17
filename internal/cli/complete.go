@@ -107,6 +107,7 @@ func completionSpecs() map[string]cmdSpec {
 		"start":       {flags: projectFlags(nil)},
 		"deployments": {flags: projectFlags(map[string]valueKind{"json": kBool, "n": kFree})},
 		"rollback":    {flags: projectFlags(map[string]valueKind{"detach": kBool}), args: first(kVersion)},
+		"redeploy":    {flags: projectFlags(map[string]valueKind{"detach": kBool})},
 		"projects":    {flags: map[string]valueKind{"json": kBool}, args: first(kProject)},
 		"link":        {flags: map[string]valueKind{"create": kBool, "region": kFree}, args: first(kProject)},
 		"regions":     {flags: map[string]valueKind{"json": kBool}},

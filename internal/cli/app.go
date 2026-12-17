@@ -90,6 +90,7 @@ func commands() []command {
 		{"start", "Start the current deployment again", lifecycle("start")},
 		{"deployments", "List the project's versions", (*App).deployments},
 		{"rollback", "Deploy an earlier version again", (*App).rollback},
+		{"redeploy", "Deploy the live version again, optionally with new images (web=app:1.3)", (*App).redeploy},
 		{"projects", "List your projects", (*App).projects},
 		{"regions", "List the regions a new project can run in", (*App).regions},
 		{"link", "Link this folder to a project (or create one)", (*App).link},
