@@ -90,11 +90,15 @@ func findProject(ctx context.Context, client *api.Client, nameOrID string) (*api
 	return nil, nil
 }
 
-// createProject makes a project; region "" means no preference.
-func createProject(ctx context.Context, client *api.Client, name, region string) (*api.Project, error) {
-	body := map[string]string{"name": name}
+// createProject makes a project; region "" means no preference. stateless
+// makes one that keeps no data (docs/stateless.md), chosen only here.
+func createProject(ctx context.Context, client *api.Client, name, region string, stateless bool) (*api.Project, error) {
+	body := map[string]any{"name": name}
 	if region != "" {
 		body["preferred_region"] = region
+	}
+	if stateless {
+		body["stateless"] = true
 	}
 	var project api.Project
 	err := client.Do(ctx, http.MethodPost, "/projects", body, &project,
@@ -199,4 +203,13 @@ func pickService(names []string, wanted string) (string, error) {
 		return "", errors.New("this deployment has no services yet")
 	}
 	return "", fmt.Errorf("which service? %s", strings.Join(names, ", "))
+}
+
+// statelessMatches says when --stateless was asked for but the project
+// already exists as a normal one: it's chosen at creation only.
+func statelessMatches(project *api.Project, stateless bool) error {
+	if stateless && !project.Stateless {
+		return fmt.Errorf("project %q already exists and isn't stateless; a project is made stateless only when it's created", project.Name)
+	}
+	return nil
 }

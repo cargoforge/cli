@@ -186,9 +186,10 @@ func (a *App) projects(ctx context.Context, args []string) error {
 }
 
 func (a *App) link(ctx context.Context, args []string) error {
-	fs := a.flags("link [project name or id] [--create] [--region ID]", "link")
+	fs := a.flags("link [project name or id] [--create] [--region ID] [--stateless]", "link")
 	create := fs.Bool("create", false, "create the project if there's none by that name")
 	region := fs.String("region", "", "when this creates the project: the region to run in (see `cargoforge regions`)")
+	stateless := fs.Bool("stateless", false, "when this creates the project: make it stateless (no volumes, nothing kept, free while asleep)")
 	if err := fs.Parse(interspersed(args, map[string]bool{"region": true})); err != nil {
 		return err
 	}
@@ -222,7 +223,7 @@ func (a *App) link(ctx context.Context, args []string) error {
 		if !*create && !a.confirm(fmt.Sprintf("There's no project %q. Create it?", name)) {
 			return fmt.Errorf("no project %q (use --create to make it)", name)
 		}
-		project, err = createProject(ctx, client, name, *region)
+		project, err = createProject(ctx, client, name, *region, *stateless)
 		if err != nil {
 			return err
 		}

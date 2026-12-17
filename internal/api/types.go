@@ -17,6 +17,8 @@ type Project struct {
 	IdleArchiveAt *time.Time `json:"idle_archive_at,omitempty"`
 	// PreferredRegion is the region the project was created in, if any.
 	PreferredRegion *string `json:"preferred_region,omitempty"`
+	// Stateless is a project that keeps no data (docs/stateless.md).
+	Stateless bool `json:"stateless,omitempty"`
 }
 
 type Deployment struct {
