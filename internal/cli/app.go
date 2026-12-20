@@ -93,6 +93,7 @@ func commands() []command {
 		{"redeploy", "Deploy the live version again, optionally with new images (web=app:1.3)", (*App).redeploy},
 		{"projects", "List your projects", (*App).projects},
 		{"regions", "List the regions a new project can run in", (*App).regions},
+		{"servers", "Your team's dedicated servers (Fleet), read-only", (*App).servers},
 		{"link", "Link this folder to a project (or create one)", (*App).link},
 		{"version", "Show the CLI's version", (*App).versionCmd},
 		{"update", "Update the CLI to the newest release", (*App).update},

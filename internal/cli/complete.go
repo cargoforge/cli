@@ -111,6 +111,7 @@ func completionSpecs() map[string]cmdSpec {
 		"projects":    {flags: map[string]valueKind{"json": kBool}, args: first(kProject)},
 		"link":        {flags: map[string]valueKind{"create": kBool, "region": kFree, "stateless": kBool}, args: first(kProject)},
 		"regions":     {flags: map[string]valueKind{"json": kBool}},
+		"servers":     {flags: map[string]valueKind{"json": kBool}},
 		"update":      {flags: map[string]valueKind{"check": kBool}},
 		"completion":  {subs: subcommands["completion"]},
 		"env": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["env"],
