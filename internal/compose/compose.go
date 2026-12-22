@@ -1,7 +1,8 @@
 // Package compose reads what the CLI needs from a docker-compose.yml: which
 // services build from a local folder, and which files it references
-// (env_file, and secrets' and configs' `file:`), which the server can't read
-// from the user's disk itself.
+// (env_file, secrets' and configs' `file:`, and the compose files it extends
+// or includes, see multi.go), which the server can't read from the user's
+// disk itself.
 package compose
 
 import (
@@ -73,12 +74,14 @@ type Reference struct {
 }
 
 type rawFile struct {
+	Include  yaml.Node             `yaml:"include"`
 	Services map[string]rawService `yaml:"services"`
 	Secrets  map[string]rawFileRef `yaml:"secrets"`
 	Configs  map[string]rawFileRef `yaml:"configs"`
 }
 
 type rawService struct {
+	Extends yaml.Node `yaml:"extends"`
 	Build   yaml.Node `yaml:"build"`
 	EnvFile yaml.Node `yaml:"env_file"`
 }
@@ -97,16 +100,19 @@ func Parse(p string) (*File, error) {
 	if err := yaml.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("%s isn't valid YAML: %w", filepath.Base(p), err)
 	}
-	if len(raw.Services) == 0 {
+	if len(raw.Services) == 0 && raw.Include.Kind == 0 {
 		return nil, fmt.Errorf("%s has no services", filepath.Base(p))
 	}
 	f := &File{Path: p, Text: string(data)}
-	names := make([]string, 0, len(raw.Services))
-	for name := range raw.Services {
-		names = append(names, name)
+	w := &walker{dir: filepath.Dir(p), loaded: map[string]*rawFile{filepath.ToSlash(filepath.Base(p)): &raw}}
+	services, err := w.file(&raw, filepath.ToSlash(filepath.Base(p)), ".", 0)
+	if err != nil {
+		return nil, err
 	}
-	sort.Strings(names)
-	f.Services = names
+	for name := range services {
+		f.Services = append(f.Services, name)
+	}
+	sort.Strings(f.Services)
 	seen := map[string]bool{}
 	addRef := func(ref Reference) {
 		if ref.Path != "" && !seen[ref.Path] {
@@ -114,28 +120,21 @@ func Parse(p string) (*File, error) {
 			f.Referenced = append(f.Referenced, ref)
 		}
 	}
-	for _, name := range names {
-		svc := raw.Services[name]
-		build, err := parseBuild(name, &svc.Build)
-		if err != nil {
-			return nil, err
-		}
-		if build != nil {
+	for _, name := range f.Services {
+		svc := services[name]
+		if svc.build != nil {
+			build, err := checkBuild(svc.build.finish(name))
+			if err != nil {
+				return nil, err
+			}
 			f.Builds = append(f.Builds, *build)
 		}
-		for _, ref := range parseEnvFile(&svc.EnvFile) {
+		for _, ref := range svc.refs {
 			addRef(ref)
 		}
 	}
-	for _, section := range []map[string]rawFileRef{raw.Secrets, raw.Configs} {
-		keys := make([]string, 0, len(section))
-		for k := range section {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			addRef(Reference{Path: section[k].File, Required: true})
-		}
+	for _, ref := range w.refs {
+		addRef(ref)
 	}
 	return f, nil
 }
@@ -148,28 +147,21 @@ func deref(node *yaml.Node) *yaml.Node {
 	return node
 }
 
-func parseBuild(service string, node *yaml.Node) (*Build, error) {
+// parseBuild reads a `build:` as written; nil when there is none. What it
+// leaves out stays empty, for a service it's merged into (multi.go).
+func parseBuild(service string, node *yaml.Node) (*rawBuild, error) {
 	node = deref(node)
 	switch node.Kind {
 	case 0:
 		return nil, nil
 	case yaml.ScalarNode:
-		return checkBuild(&Build{Service: service, Context: node.Value, Dockerfile: "Dockerfile"})
+		return &rawBuild{Context: node.Value}, nil
 	case yaml.MappingNode:
-		var b struct {
-			Context    string `yaml:"context"`
-			Dockerfile string `yaml:"dockerfile"`
-		}
+		var b rawBuild
 		if err := node.Decode(&b); err != nil {
 			return nil, fmt.Errorf("service %q: can't read build: %w", service, err)
 		}
-		if b.Context == "" {
-			b.Context = "."
-		}
-		if b.Dockerfile == "" {
-			b.Dockerfile = "Dockerfile"
-		}
-		return checkBuild(&Build{Service: service, Context: b.Context, Dockerfile: b.Dockerfile})
+		return &b, nil
 	}
 	return nil, fmt.Errorf("service %q: build must be a path or a mapping", service)
 }

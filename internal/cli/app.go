@@ -94,6 +94,8 @@ func commands() []command {
 		{"deployments", "List the project's versions", (*App).deployments},
 		{"rollback", "Deploy an earlier version again", (*App).rollback},
 		{"redeploy", "Deploy the live version again, optionally with new images (web=app:1.3)", (*App).redeploy},
+		{"move", "Move a running Compose app here from another server, with its data", (*App).move},
+		{"fork", "Copy a project into a new one, with its data (the original keeps running)", (*App).fork},
 		{"projects", "List your projects", (*App).projects},
 		{"regions", "List the regions a new project can run in", (*App).regions},
 		{"servers", "Your team's dedicated servers (Fleet), read-only", (*App).servers},

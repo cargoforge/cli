@@ -34,6 +34,9 @@ type Deployment struct {
 	CreatedAt      time.Time `json:"created_at"`
 	RollbackOf     *int      `json:"rollback_of_version"`
 	CanRollBack    bool      `json:"can_roll_back"`
+	// DataLoad is where a fork's or a moved app's data is, before its first
+	// start (docs/data-loads.md): waiting, ready, loading, done or failed.
+	DataLoad *string `json:"data_load,omitempty"`
 	// ImagePathNotices names paths an image keeps data in that no volume
 	// covers, so it isn't kept (docs/stateless.md). Empty while the
 	// image_volume_notice flag is off.

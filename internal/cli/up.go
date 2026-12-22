@@ -86,7 +86,7 @@ func (a *App) up(ctx context.Context, args []string) error {
 			return err
 		}
 	} else {
-		if err := a.deployBuild(ctx, client, project, parsed, &deployment); err != nil {
+		if err := a.deployBuild(ctx, client, project, parsed, "", &deployment); err != nil {
 			return err
 		}
 	}
@@ -232,7 +232,9 @@ func buildRoot(parsed *compose.File) (string, []archive.Context, error) {
 	return root, contexts, nil
 }
 
-func (a *App) deployBuild(ctx context.Context, client *api.Client, project *api.Project, parsed *compose.File, out *api.Deployment) error {
+// deployBuild uploads what the build needs and starts it. dataUploadID is
+// the data to put in the volumes first (`move`), if any.
+func (a *App) deployBuild(ctx context.Context, client *api.Client, project *api.Project, parsed *compose.File, dataUploadID string, out *api.Deployment) error {
 	root, contexts, err := buildRoot(parsed)
 	if err != nil {
 		return err
@@ -273,6 +275,9 @@ func (a *App) deployBuild(ctx context.Context, client *api.Client, project *api.
 		return err
 	}
 	body := map[string]string{"compose_path": filepath.ToSlash(composeRel), "context_sha256": packed.SHA256}
+	if dataUploadID != "" {
+		body["data_upload_id"] = dataUploadID
+	}
 	return client.Post(ctx, base+"/uploads/"+api.Escape(upload.UploadID)+"/build", body, out)
 }
 
@@ -362,6 +367,10 @@ func describe(d api.Deployment) string {
 	switch {
 	case d.Status == "failed":
 		return "failed"
+	case d.DataLoad != nil && *d.DataLoad == "waiting":
+		return "copying the data"
+	case d.DataLoad != nil && *d.DataLoad == "loading":
+		return "loading the data into its volumes"
 	case d.ActualState == "unknown" || d.ActualState == "":
 		return "waiting for its server (building first, if it builds)"
 	default:
