@@ -24,6 +24,7 @@ var subcommands = map[string][]string{
 	"dead-man":    {"status", "check-in", "on", "off"},
 	"locked-page": {"show", "set", "clear"},
 	"domains":     {"ls", "add", "rm", "edge"},
+	"support":     {"ls", "open", "show", "reply", "close"},
 	"completion":  {"bash", "zsh", "fish"},
 }
 

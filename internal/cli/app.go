@@ -97,6 +97,7 @@ func commands() []command {
 		{"projects", "List your projects", (*App).projects},
 		{"regions", "List the regions a new project can run in", (*App).regions},
 		{"servers", "Your team's dedicated servers (Fleet), read-only", (*App).servers},
+		{"support", "Open a support ticket, or read and answer yours", (*App).support},
 		{"link", "Link this folder to a project (or create one)", (*App).link},
 		{"version", "Show the CLI's version", (*App).versionCmd},
 		{"update", "Update the CLI to the newest release", (*App).update},

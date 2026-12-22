@@ -161,6 +161,10 @@ func commandSpecs() map[string]cmdSpec {
 				}
 				return kNone
 			}},
+		"support": {flags: projectFlags(map[string]valueKind{
+			"json": kBool, "all": kBool, "subject": kFree, "message": kFree, "m": kFree,
+			"message-file": kFile, "category": kFree, "topic": kFree, "attach": kFile,
+		}), subs: subcommands["support"]},
 		"keep":    {flags: projectFlags(nil)},
 		"restore": {flags: projectFlags(nil)},
 		"dev": {
