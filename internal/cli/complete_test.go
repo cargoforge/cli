@@ -58,7 +58,7 @@ func TestCompletesCommandsAndSubcommandsWithoutTheAPI(t *testing.T) {
 	got, _ = completeLines(t, t.TempDir(), "env", "")
 	same(t, got, "ls", "set", "unset")
 	got, _ = completeLines(t, t.TempDir(), "deployments", "-")
-	same(t, got, "--json", "-n", "-p", "--project")
+	same(t, got, "--json", "-n", "--no-progress", "-p", "--project")
 	got, _ = completeLines(t, t.TempDir(), "dev", "runtime", "")
 	same(t, got, "status", "stop", "delete", "resize")
 	// Signed out: no names, no error.

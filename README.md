@@ -42,6 +42,7 @@ first time), waits until it's running, and prints its public addresses.
 | `completion bash\|zsh\|fish` | Tab completion script |
 
 `status`, `projects`, `deployments`, `env ls` and `validate` take `--json`. `-p NAME` is short for `--project NAME`.
+`--no-progress` (or `CARGOFORGE_NO_PROGRESS=1`) hides the line that shows what it's waiting for.
 
 Full docs: https://docs.cargoforge.dev/automate/cli/
 

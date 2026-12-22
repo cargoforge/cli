@@ -110,7 +110,7 @@ func (a *App) pullProject(ctx context.Context, name, into string, fresh bool) (s
 		size = " (" + humanBytes(*b.SizeBytes) + ")"
 	}
 	a.printf("Downloading it%s...\n", size)
-	if err := downloadAndUnpack(ctx, *b.DownloadURL, dir); err != nil {
+	if err := a.downloadAndUnpack(ctx, *b.DownloadURL, dir); err != nil {
 		return "", err
 	}
 	info := pulledInfo{ProjectID: project.ID, Name: project.Name, BackupID: b.ID, PulledAt: time.Now().UTC()}
@@ -136,6 +136,7 @@ func (a *App) takeBackup(ctx context.Context, client *api.Client, project *api.P
 		return nil, err
 	}
 	a.printf("Backing up %s on CargoForge...\n", project.Name)
+	defer a.waiting("Backing up " + project.Name)()
 	deadline := time.Now().Add(backupWaitLimit)
 	for b.Status != "succeeded" {
 		if b.Status == "failed" {
@@ -160,7 +161,7 @@ func (a *App) takeBackup(ctx context.Context, client *api.Client, project *api.P
 
 // downloadAndUnpack fetches the backup (a plain tar with one top folder)
 // and unpacks that folder's contents into dir.
-func downloadAndUnpack(ctx context.Context, link, dir string) error {
+func (a *App) downloadAndUnpack(ctx context.Context, link, dir string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 	if err != nil {
 		return err
@@ -176,7 +177,9 @@ func downloadAndUnpack(ctx context.Context, link, dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tr := tar.NewReader(resp.Body)
+	body := &countedReader{r: resp.Body}
+	defer a.waitingFor(func() string { return body.label("Downloading", resp.ContentLength) })()
+	tr := tar.NewReader(body)
 	files := 0
 	for {
 		h, err := tr.Next()

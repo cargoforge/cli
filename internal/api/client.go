@@ -23,6 +23,9 @@ type Client struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+	// Working, if set, is called as each request starts; what it returns is
+	// called when the request is done.
+	Working func() func()
 }
 
 // New returns a client for baseURL; token may be "".
@@ -129,6 +132,9 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any, hea
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
+	}
+	if c.Working != nil {
+		defer c.Working()()
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {

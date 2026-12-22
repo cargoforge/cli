@@ -216,7 +216,7 @@ func TestDevProjectWontOverwriteAnotherFolder(t *testing.T) {
 
 func TestDownloadRefusesPathsOutsideTheFolder(t *testing.T) {
 	srv := backupServer(t, tarOf(t, map[string]string{"shop/../../evil": "x"}))
-	err := downloadAndUnpack(context.Background(), srv.URL, filepath.Join(t.TempDir(), "shop"))
+	err := (&App{}).downloadAndUnpack(context.Background(), srv.URL, filepath.Join(t.TempDir(), "shop"))
 	if err == nil || !strings.Contains(err.Error(), "outside") {
 		// path.Clean("/shop/../../evil") is "/evil", which has no top folder
 		// to strip, so it's dropped rather than written; either is safe.

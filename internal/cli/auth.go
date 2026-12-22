@@ -37,6 +37,7 @@ func (a *App) login(ctx context.Context, args []string) error {
 		a.printf("(Opened in your browser.)\n")
 	}
 	a.printf("Waiting for you to approve it...\n")
+	defer a.waiting("Waiting for your approval in the browser")()
 
 	interval := time.Duration(started.Interval) * time.Second
 	if interval <= 0 {

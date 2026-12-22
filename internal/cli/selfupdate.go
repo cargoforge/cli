@@ -95,7 +95,9 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if want == "" {
 		return fmt.Errorf("%s isn't in the release's checksums.txt", name)
 	}
+	done := a.waiting("Downloading")
 	archive, err := fetchBytes(ctx, downloadURL+"/"+tag+"/"+name, 200<<20)
+	done()
 	if err != nil {
 		return err
 	}

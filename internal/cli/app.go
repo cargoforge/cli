@@ -38,7 +38,9 @@ type App struct {
 	Exec     func(ctx context.Context, r ExecRequest) error
 	LookPath func(name string) (string, error)
 
-	in *bufio.Reader
+	in         *bufio.Reader
+	progress   *progress // nil shows none
+	noProgress bool      // --no-progress
 }
 
 // NewApp is the real thing: the process's terminal and working directory.
@@ -53,6 +55,7 @@ func NewApp() *App {
 		OpenBrowser:  openBrowser,
 		Sleep:        sleep,
 		PollInterval: 3 * time.Second,
+		progress:     newProgress(),
 	}
 }
 
@@ -106,6 +109,10 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	if a.in == nil {
 		a.in = bufio.NewReader(a.In)
 	}
+	if len(args) > 0 && args[0] == "--no-progress" {
+		a.noProgress = true
+		args = args[1:]
+	}
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		a.usage()
 		return 0
@@ -151,12 +158,14 @@ func (a *App) usage() {
 		fmt.Fprintf(a.Out, "  %-12s %s\n", c.name, c.summary)
 	}
 	fmt.Fprintln(a.Out, "\nRun `cargoforge <command> -h` for a command's flags.")
+	fmt.Fprintln(a.Out, "--no-progress hides the line that shows what a command is waiting for.")
 	fmt.Fprintln(a.Out, "Docs: https://docs.cargoforge.dev/automate/cli/")
 }
 
 func (a *App) flags(name, usage string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(a.Err)
+	fs.BoolVar(&a.noProgress, "no-progress", a.noProgress, "don't show the progress line while waiting")
 	fs.Usage = func() {
 		fmt.Fprintf(a.Err, "Usage: cargoforge %s\n", usage)
 		fs.PrintDefaults()
@@ -173,7 +182,9 @@ func (a *App) client() (*api.Client, error) {
 	if token == "" {
 		return nil, errors.New("not signed in: run `cargoforge login` (or set CARGOFORGE_TOKEN)")
 	}
-	return api.New(apiURL, token), nil
+	client := api.New(apiURL, token)
+	client.Working = func() func() { return a.waiting("Waiting for CargoForge") }
+	return client, nil
 }
 
 // projectFlag is --project, and -p for short.
@@ -183,7 +194,9 @@ func projectFlag(fs *flag.FlagSet, usage string) *string {
 	return p
 }
 
-func (a *App) printf(format string, args ...any) { fmt.Fprintf(a.Out, format, args...) }
+func (a *App) printf(format string, args ...any) {
+	a.progress.print(func() { fmt.Fprintf(a.Out, format, args...) })
+}
 
 // confirm asks a yes/no question; yes by default. False when no one can answer.
 func (a *App) confirm(question string) bool {

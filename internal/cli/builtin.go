@@ -176,7 +176,9 @@ func (a *App) installLima(ctx context.Context, p *limaPaths) error {
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
 	sum := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(tmp, sum), resp.Body); err != nil {
+	body := &countedReader{r: resp.Body}
+	defer a.waitingFor(func() string { return body.label("Downloading", resp.ContentLength) })()
+	if _, err := io.Copy(io.MultiWriter(tmp, sum), body); err != nil {
 		return fmt.Errorf("couldn't download Lima: %w", err)
 	}
 	if got := hex.EncodeToString(sum.Sum(nil)); got != want {

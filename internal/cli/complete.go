@@ -84,7 +84,20 @@ func first(kind valueKind) func(string, int) valueKind {
 	}
 }
 
+// completionSpecs is what can follow each command.
 func completionSpecs() map[string]cmdSpec {
+	specs := commandSpecs()
+	for name, spec := range specs {
+		if spec.flags == nil {
+			spec.flags = map[string]valueKind{}
+		}
+		spec.flags["no-progress"] = kBool // on every command
+		specs[name] = spec
+	}
+	return specs
+}
+
+func commandSpecs() map[string]cmdSpec {
 	sandboxFlags := map[string]valueKind{"project": kSandbox, "p": kSandbox}
 	return map[string]cmdSpec{
 		"login":    {flags: map[string]valueKind{"api-url": kFree, "no-browser": kBool}},

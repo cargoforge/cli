@@ -208,6 +208,8 @@ func (a *App) fetchLogs(ctx context.Context, client *api.Client, project *api.Pr
 	if err := client.Post(ctx, base, nil, &job); err != nil {
 		return err
 	}
+	done := a.waiting("Fetching the logs")
+	defer done()
 	deadline := time.Now().Add(2 * time.Minute)
 	for job.Status != "succeeded" && job.Status != "failed" {
 		if time.Now().After(deadline) {
@@ -226,6 +228,7 @@ func (a *App) fetchLogs(ctx context.Context, client *api.Client, project *api.Pr
 		}
 		return errors.New("fetching the logs failed")
 	}
+	done()
 	names := sortedKeys(job.Logs)
 	if service != "" {
 		if _, ok := job.Logs[service]; !ok {
@@ -472,6 +475,8 @@ func finished(status string) bool {
 func (a *App) waitForRun(ctx context.Context, client *api.Client, job *api.CronJob, runID string) error {
 	path := "/cron-jobs/" + api.Escape(job.ID) + "/runs/" + api.Escape(runID)
 	var run api.CronRun
+	done := a.waiting("Running " + job.Name)
+	defer done()
 	for {
 		if err := client.Get(ctx, path, &run); err != nil {
 			return err
@@ -483,6 +488,7 @@ func (a *App) waitForRun(ctx context.Context, client *api.Client, job *api.CronJ
 			return err
 		}
 	}
+	done()
 	return a.showRun(job, &run)
 }
 

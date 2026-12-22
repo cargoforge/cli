@@ -247,7 +247,9 @@ func (a *App) deployBuild(ctx context.Context, client *api.Client, project *api.
 		names = append(names, b.Service)
 	}
 	a.printf("Packing the build context for %s...\n", strings.Join(names, ", "))
+	done := a.waiting("Packing")
 	packed, err := archive.Pack(root, contexts, extra)
+	done()
 	if err != nil {
 		return err
 	}
@@ -263,7 +265,7 @@ func (a *App) deployBuild(ctx context.Context, client *api.Client, project *api.
 			humanBytes(packed.Size), humanBytes(upload.MaxBytes))
 	}
 	a.printf("Uploading %d files (%s)...\n", packed.Files, humanBytes(packed.Size))
-	if err := putFile(ctx, upload.UploadURL, packed.Path, packed.Size); err != nil {
+	if err := a.putFile(ctx, upload.UploadURL, packed.Path, packed.Size); err != nil {
 		return err
 	}
 	composeRel, err := filepath.Rel(root, composeAbs)
@@ -274,18 +276,20 @@ func (a *App) deployBuild(ctx context.Context, client *api.Client, project *api.
 	return client.Post(ctx, base+"/uploads/"+api.Escape(upload.UploadID)+"/build", body, out)
 }
 
-func putFile(ctx context.Context, url, path string, size int64) error {
+func (a *App) putFile(ctx context.Context, url, path string, size int64) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, f)
+	body := &countedReader{r: f}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, body)
 	if err != nil {
 		return err
 	}
 	req.ContentLength = size
 	req.Header.Set("Content-Type", "application/gzip")
+	defer a.waitingFor(func() string { return body.label("Uploading", size) })()
 	resp, err := (&http.Client{Timeout: 30 * time.Minute, Transport: api.Transport}).Do(req)
 	if err != nil {
 		return fmt.Errorf("uploading the build context failed: %w", err)
@@ -303,6 +307,8 @@ func (a *App) waitAndReport(ctx context.Context, client *api.Client, project *ap
 	path := "/projects/" + api.Escape(project.ID) + "/deployments/" + api.Escape(deploymentID)
 	deadline := time.Now().Add(upWaitLimit)
 	last := ""
+	done := a.waiting("Deploying " + project.Name)
+	defer done()
 	var d api.Deployment
 	for {
 		if err := client.Get(ctx, path, &d); err != nil {
@@ -324,6 +330,7 @@ func (a *App) waitAndReport(ctx context.Context, client *api.Client, project *ap
 			return err
 		}
 	}
+	done()
 	switch d.ActualState {
 	case "running":
 		a.printf("Deployed.\n")
