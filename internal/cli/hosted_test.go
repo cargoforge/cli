@@ -427,3 +427,85 @@ func TestCompletionScripts(t *testing.T) {
 		t.Errorf("tcsh: exit %d", r.code)
 	}
 }
+
+// --- diff ---------------------------------------------------------------------
+
+func diffFlagOn(f *fakeAPI, on bool) {
+	f.json("GET /feature-flags", 200, map[string]any{
+		"flags": map[string]bool{"deployment_diff": on}, "early_access": false,
+	})
+}
+
+func TestDiffWaitsForItsFlag(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	diffFlagOn(f, false)
+
+	r := testApp(t, dir, "", "diff")
+
+	if r.code == 0 || !strings.Contains(r.err.String(), "still rolling out") {
+		t.Fatalf("exit %d: %s", r.code, r.err.String())
+	}
+}
+
+func TestDiffShowsWhatChangedSinceTheVersionBefore(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	diffFlagOn(f, true)
+	f.project()
+	f.history()
+	f.json("GET /projects/"+projectID+"/deployments/d5/diff", 200, map[string]any{
+		"version": 5, "against_version": 4,
+		"services_added": []string{"cache"}, "services_removed": []string{},
+		"services_changed": []map[string]any{{
+			"name": "web", "image_from": "myapp:1.2", "image_to": "myapp:1.3",
+			"env_added": []string{"MODE"}, "env_changed": []string{"DATABASE_URL"},
+			"ports_added": []string{"9000/tcp"}, "changed": []string{"command"},
+		}},
+		"changed": []string{}, "volume_warnings": []string{},
+	})
+
+	r := testApp(t, dir, "", "diff")
+
+	out := r.out.String()
+	for _, want := range []string{
+		"from v4 to v5", "+ cache (new service)", "~ web", "image: myapp:1.2 -> myapp:1.3",
+		"env added: MODE", "env changed: DATABASE_URL (values aren't shown)",
+		"ports added: 9000/tcp", "also changed: command",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q (exit %d, err %q)", want, out, r.code, r.err.String())
+		}
+	}
+}
+
+func TestDiffOfAGivenVersionAgainstAnother(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	diffFlagOn(f, true)
+	f.project()
+	f.history()
+	var query string
+	f.on("GET /projects/"+projectID+"/deployments/d4/diff", func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": 4, "against_version": 3})
+	})
+
+	r := testApp(t, dir, "", "diff", "v4", "--against", "3")
+
+	if r.code != 0 || !strings.Contains(r.out.String(), "Nothing changed in shop from v3 to v4.") {
+		t.Errorf("exit %d, out %q, err %q", r.code, r.out.String(), r.err.String())
+	}
+	if query != "against=3" {
+		t.Errorf("query = %q", query)
+	}
+	if r := testApp(t, dir, "", "diff", "9"); r.code != 1 || !strings.Contains(r.err.String(), "no version 9") {
+		t.Errorf("missing: exit %d, err %q", r.code, r.err.String())
+	}
+}

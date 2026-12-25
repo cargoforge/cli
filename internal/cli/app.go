@@ -93,6 +93,7 @@ func commands() []command {
 		{"start", "Start the current deployment again", lifecycle("start")},
 		{"deployments", "List the project's versions", (*App).deployments},
 		{"rollback", "Deploy an earlier version again", (*App).rollback},
+		{"diff", "Show what changed between two versions (images, env names, ports...)", (*App).diff},
 		{"redeploy", "Deploy the live version again, optionally with new images (web=app:1.3)", (*App).redeploy},
 		{"move", "Move a running Compose app here from another server, with its data", (*App).move},
 		{"fork", "Copy a project into a new one, with its data (the original keeps running)", (*App).fork},
