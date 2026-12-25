@@ -158,6 +158,8 @@ func commandSpecs() map[string]cmdSpec {
 		"dead-man": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["dead-man"]},
 		"locked-page": {flags: projectFlags(map[string]valueKind{"json": kBool, "title": kFree, "message": kFree, "message-file": kFile, "link": kFree}),
 			subs: subcommands["locked-page"]},
+		"webhooks": {flags: projectFlags(map[string]valueKind{"json": kBool, "events": kFree, "description": kFree, "limit": kFree}),
+			subs: subcommands["webhooks"]},
 		"domains": {flags: projectFlags(map[string]valueKind{"json": kBool, "service": kService, "yes": kBool}),
 			subs: subcommands["domains"],
 			args: func(sub string, n int) valueKind {

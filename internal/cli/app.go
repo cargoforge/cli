@@ -88,6 +88,7 @@ func commands() []command {
 		{"locked-page", "What visitors see while an encrypted project is locked", (*App).lockedPage},
 		{"domains", "List, add or remove custom domains, and turn Edge on or off", (*App).domains},
 		{"backups", "List, make or download the project's backups", (*App).backups},
+		{"webhooks", "List, add, remove or test the project's signed webhooks", (*App).webhooks},
 		{"keep", "Keep a project that's due to be archived for being idle", (*App).keep},
 		{"restore", "Bring back a parked or archived project", (*App).restore},
 		{"restart", "Restart the current deployment", lifecycle("restart")},
