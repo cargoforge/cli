@@ -107,6 +107,7 @@ func commands() []command {
 		{"rollback", "Deploy an earlier version again", (*App).rollback},
 		{"promote", "Deploy another project's version here with the same images", (*App).promote},
 		{"diff", "Show what changed between two versions (images, env names, ports...)", (*App).diff},
+		{"ports", "List every port a project publishes and where each is reached", (*App).ports},
 		{"timeline", "Show a build or deploy as a waterfall of its steps, with cache hits", (*App).timeline},
 		{"redeploy", "Deploy the live version again, optionally with new images (web=app:1.3)", (*App).redeploy},
 		{"move", "Move a running Compose app here from another server, with its data", (*App).move},
