@@ -28,6 +28,7 @@ var subcommands = map[string][]string{
 	"locked-page": {"show", "set", "clear"},
 	"domains":     {"ls", "add", "rm", "edge"},
 	"webhooks":    {"ls", "add", "rm", "test", "deliveries"},
+	"snapshot":    {"ls", "create", "show", "fork", "rm"},
 	"support":     {"ls", "open", "show", "reply", "close"},
 	"completion":  {"bash", "zsh", "fish"},
 }
