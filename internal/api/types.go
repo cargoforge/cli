@@ -41,6 +41,26 @@ type Deployment struct {
 	// covers, so it isn't kept (docs/stateless.md). Empty while the
 	// image_volume_notice flag is off.
 	ImagePathNotices []string `json:"image_path_notices,omitempty"`
+	// BuildCache is what a build said about the project's build cache
+	// (docs/build-cache.md). Nil while the shared_build_cache flag is off.
+	BuildCache *BuildCache `json:"build_cache,omitempty"`
+}
+
+// BuildCache is Deployment.build_cache: each built service's use of the
+// cache, and how many of all the steps came from it.
+type BuildCache struct {
+	Services    map[string]BuildCacheService `json:"services"`
+	Steps       int                          `json:"steps"`
+	CachedSteps int                          `json:"cached_steps"`
+}
+
+type BuildCacheService struct {
+	Cache string `json:"cache"`
+	Steps []struct {
+		Step   string `json:"step"`
+		Cached bool   `json:"cached"`
+	} `json:"steps"`
+	Notes []string `json:"notes"`
 }
 
 // ExecRun is a command run in a sandbox (POST /projects/{id}/exec).

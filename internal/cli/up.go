@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -360,6 +361,38 @@ func (a *App) waitAndReport(ctx context.Context, client *api.Client, project *ap
 func (a *App) printImagePathNotices(d api.Deployment) {
 	for _, notice := range d.ImagePathNotices {
 		a.printf("Note: %s\n", notice)
+	}
+	a.printBuildCache(d)
+}
+
+// printBuildCache says how many build steps came from the project's build
+// cache (docs/build-cache.md), and why a service built without it.
+func (a *App) printBuildCache(d api.Deployment) {
+	c := d.BuildCache
+	if c == nil || len(c.Services) == 0 {
+		return
+	}
+	a.printf("Build cache: %d of %d steps reused.\n", c.CachedSteps, c.Steps)
+	names := make([]string, 0, len(c.Services))
+	for name := range c.Services {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	why := map[string]string{
+		"busy":     "another build of this project was using the cache",
+		"low_disk": "the server was short of disk",
+	}
+	for _, name := range names {
+		s := c.Services[name]
+		if reason, ok := why[s.Cache]; ok {
+			a.printf("  %s built without the cache: %s.\n", name, reason)
+		}
+		for _, note := range s.Notes {
+			if s.Cache == "busy" || s.Cache == "low_disk" {
+				continue
+			}
+			a.printf("  %s: %s\n", name, note)
+		}
 	}
 }
 
