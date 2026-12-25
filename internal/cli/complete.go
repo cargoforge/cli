@@ -139,6 +139,9 @@ func commandSpecs() map[string]cmdSpec {
 				}
 				return kNone
 			}},
+		"costs": {flags: projectFlags(map[string]valueKind{"json": kBool})},
+		"spend-caps": {flags: projectFlags(map[string]valueKind{"json": kBool, "cap": kFree, "preview": kFree, "branch": kFree, "run": kFree}),
+			subs: subcommands["spend-caps"]},
 		"egress": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["egress"],
 			args: func(sub string, _ int) valueKind {
 				if sub == "disallow" || sub == "rm" || sub == "remove" {

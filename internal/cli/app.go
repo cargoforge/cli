@@ -83,6 +83,8 @@ func commands() []command {
 		{"open", "Open a service's address in the browser", (*App).open},
 		{"env", "List, set or unset the project's environment variables", (*App).env},
 		{"egress", "Show or change where the project's containers may connect to", (*App).egress},
+		{"costs", "What the project cost: per version, run, preview and branch", (*App).costs},
+		{"spend-caps", "Show or set caps per project, preview, branch and run", (*App).spendCaps},
 		{"cron", "List, run or read cron jobs", (*App).cron},
 		{"run", "Run a service once with a command, like a migration, and exit with its code", (*App).runOneOff},
 		{"runs", "List one-off runs, or show one's output", (*App).runs},
