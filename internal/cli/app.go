@@ -80,6 +80,7 @@ func commands() []command {
 		{"exec", "Run a command in a sandbox's service and print its output", (*App).execRemote},
 		{"extend", "Give a sandbox more time (like `extend 30m`)", (*App).extend},
 		{"end", "Delete a sandbox now", (*App).end},
+		{"test", "Run a test command in a copy of the project made for it, and delete the copy", (*App).testRun},
 		{"open", "Open a service's address in the browser", (*App).open},
 		{"env", "List, set or unset the project's environment variables", (*App).env},
 		{"egress", "Show or change where the project's containers may connect to", (*App).egress},
