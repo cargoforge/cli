@@ -155,6 +155,13 @@ func commandSpecs() map[string]cmdSpec {
 			}
 			return kNone
 		}},
+		"run": {flags: projectFlags(map[string]valueKind{"timeout": kFree, "detach": kBool, "d": kBool}), args: func(_ string, n int) valueKind {
+			if n == 0 {
+				return kService
+			}
+			return kFile // the command and its arguments
+		}},
+		"runs":     {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["runs"]},
 		"dead-man": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["dead-man"]},
 		"locked-page": {flags: projectFlags(map[string]valueKind{"json": kBool, "title": kFree, "message": kFree, "message-file": kFile, "link": kFree}),
 			subs: subcommands["locked-page"]},

@@ -21,6 +21,7 @@ var subcommands = map[string][]string{
 	"env":         {"ls", "set", "unset"},
 	"egress":      {"status", "on", "off", "allow", "disallow"},
 	"cron":        {"ls", "run", "logs", "show", "create", "set", "pause", "resume"},
+	"runs":        {"ls", "show"},
 	"backups":     {"ls", "create", "show", "download"},
 	"dead-man":    {"status", "check-in", "on", "off"},
 	"locked-page": {"show", "set", "clear"},

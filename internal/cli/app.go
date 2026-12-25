@@ -84,6 +84,8 @@ func commands() []command {
 		{"env", "List, set or unset the project's environment variables", (*App).env},
 		{"egress", "Show or change where the project's containers may connect to", (*App).egress},
 		{"cron", "List, run or read cron jobs", (*App).cron},
+		{"run", "Run a service once with a command, like a migration, and exit with its code", (*App).runOneOff},
+		{"runs", "List one-off runs, or show one's output", (*App).runs},
 		{"dead-man", "Check in on an encrypted project, or set its dead-man switch", (*App).deadMan},
 		{"locked-page", "What visitors see while an encrypted project is locked", (*App).lockedPage},
 		{"domains", "List, add or remove custom domains, and turn Edge on or off", (*App).domains},
