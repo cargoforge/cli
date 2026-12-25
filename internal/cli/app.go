@@ -41,6 +41,9 @@ type App struct {
 	in         *bufio.Reader
 	progress   *progress // nil shows none
 	noProgress bool      // --no-progress
+	// A CI job's traded key and when it expires (ci.go).
+	ciToken   string
+	ciExpires time.Time
 }
 
 // NewApp is the real thing: the process's terminal and working directory.
@@ -81,6 +84,7 @@ func commands() []command {
 		{"extend", "Give a sandbox more time (like `extend 30m`)", (*App).extend},
 		{"end", "Delete a sandbox now", (*App).end},
 		{"test", "Run a test command in a copy of the project made for it, and delete the copy", (*App).testRun},
+		{"ci", "Say which CI jobs may deploy without a stored key (ci trust add|ls|rm)", (*App).ci},
 		{"open", "Open a service's address in the browser", (*App).open},
 		{"env", "List, set or unset the project's environment variables", (*App).env},
 		{"egress", "Show or change where the project's containers may connect to", (*App).egress},
@@ -192,6 +196,12 @@ func (a *App) client() (*api.Client, error) {
 	apiURL, token, err := config.Resolve()
 	if err != nil {
 		return nil, err
+	}
+	if token == "" {
+		// In a CI job that can prove who it is (docs/oidc-deploys.md).
+		if token, err = a.ciExchange(apiURL); err != nil {
+			return nil, err
+		}
 	}
 	if token == "" {
 		return nil, errors.New("not signed in: run `cargoforge login` (or set CARGOFORGE_TOKEN)")
