@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cargoforge/cli/internal/api"
+	"github.com/cargoforge/cli/internal/compose"
 )
 
 // diff -----------------------------------------------------------------------
@@ -113,12 +114,20 @@ func (a *App) diff(ctx context.Context, args []string) error {
 	return nil
 }
 
+func (d deploymentDiff) empty() bool {
+	return len(d.ServicesAdded)+len(d.ServicesRemoved)+len(d.ServicesChanged)+len(d.Changed)+len(d.VolumeWarnings) == 0
+}
+
 func (a *App) printDiff(name string, d deploymentDiff) {
-	if len(d.ServicesAdded)+len(d.ServicesRemoved)+len(d.ServicesChanged)+len(d.Changed)+len(d.VolumeWarnings) == 0 {
+	if d.empty() {
 		a.printf("Nothing changed in %s from v%d to v%d.\n", name, d.AgainstVersion, d.Version)
 		return
 	}
 	a.printf("What changed in %s from v%d to v%d:\n", name, d.AgainstVersion, d.Version)
+	a.printDiffBody(d)
+}
+
+func (a *App) printDiffBody(d deploymentDiff) {
 	for _, s := range d.ServicesAdded {
 		a.printf("+ %s (new service)\n", s)
 	}
@@ -159,4 +168,91 @@ func deref(s *string) string {
 		return "(none)"
 	}
 	return *s
+}
+
+// plan -----------------------------------------------------------------------
+//
+// What deploying the compose file here would change in the live version,
+// from validate's `plan` (backend: same comparison as diff). Read-only:
+// nothing is deployed. Behind the deployment_plan feature flag.
+
+const planFlag = "deployment_plan"
+
+type planResponse struct {
+	api.Validation
+	Plan *deploymentDiff `json:"plan"`
+}
+
+func (a *App) plan(ctx context.Context, args []string) error {
+	fs := a.flags("plan [-f compose.yml] [--project NAME] [--json]", "plan")
+	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
+	projectName := projectFlag(fs, "project name or id (default: the one this folder is linked to)")
+	asJSON := fs.Bool("json", false, "print the plan as JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	client, err := a.client()
+	if err != nil {
+		return err
+	}
+	if err := requireFlag(ctx, client, planFlag, "`cargoforge plan`"); err != nil {
+		return err
+	}
+	path, err := compose.Find(a.Dir, *file)
+	if err != nil {
+		return err
+	}
+	parsed, err := compose.Parse(path)
+	if err != nil {
+		return err
+	}
+	project, err := a.resolveProject(ctx, client, *projectName)
+	if err != nil {
+		return err
+	}
+	files, err := parsed.ReadReferenced()
+	if err != nil {
+		return err
+	}
+	body := map[string]any{"compose_yaml": parsed.Text}
+	if len(files) > 0 {
+		body["files"] = files
+	}
+	var check planResponse
+	if err := client.Post(ctx, "/projects/"+api.Escape(project.ID)+"/deployments/validate", body, &check); err != nil {
+		return err
+	}
+	name := parsed.Path[len(parsed.Dir())+1:]
+	if *asJSON {
+		if err := a.printJSON(check); err != nil {
+			return err
+		}
+		if !check.Valid {
+			return &exitCodeError{code: 1}
+		}
+		return nil
+	}
+	for _, e := range check.Errors {
+		a.printf("Error: %s\n", e)
+	}
+	for _, n := range check.Notices {
+		a.printf("Note: %s\n", n)
+	}
+	switch {
+	case !check.Valid:
+	case check.Plan == nil:
+		a.printf("Nothing is deployed in %s yet, so `cargoforge up` would start %s from scratch.\n", project.Name, name)
+	case check.Plan.empty():
+		a.printf("Deploying %s would change nothing CargoForge runs in %s (live: v%d).\n", name, project.Name, check.Plan.AgainstVersion)
+	default:
+		a.printf("What deploying %s would change in %s (live: v%d):\n", name, project.Name, check.Plan.AgainstVersion)
+		a.printDiffBody(*check.Plan)
+	}
+	if !check.Valid {
+		return &exitCodeError{code: 1, msg: fmt.Sprintf("%s wouldn't deploy to %s", name, project.Name)}
+	}
+	if len(parsed.Builds) > 0 {
+		a.printf("(Builds aren't checked until `cargoforge up` builds them.)\n")
+	}
+	return nil
 }

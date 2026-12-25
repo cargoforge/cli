@@ -103,6 +103,7 @@ func commandSpecs() map[string]cmdSpec {
 		"login":    {flags: map[string]valueKind{"api-url": kFree, "no-browser": kBool}},
 		"up":       {flags: projectFlags(map[string]valueKind{"f": kFile, "detach": kBool, "yes": kBool, "ttl": kTTL, "region": kFree, "stateless": kBool})},
 		"validate": {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
+		"plan":     {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
 		"status":   {flags: projectFlags(map[string]valueKind{"json": kBool})},
 		"logs":     {flags: projectFlags(map[string]valueKind{"f": kBool, "tail": kFree}), args: first(kService)},
 		"shell":    {flags: projectFlags(map[string]valueKind{"root": kBool}), args: first(kService)},

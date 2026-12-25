@@ -72,6 +72,7 @@ func commands() []command {
 		{"whoami", "Show who you're signed in as", (*App).whoami},
 		{"up", "Deploy the compose file in this folder, and wait for it", (*App).up},
 		{"validate", "Check the compose file against CargoForge's rules, without deploying", (*App).validate},
+		{"plan", "Show what deploying the compose file would change, without deploying", (*App).plan},
 		{"dev", "Run the compose file in this folder on this machine, as on CargoForge", (*App).dev},
 		{"status", "Show the project's deployment and addresses", (*App).status},
 		{"logs", "Show a service's logs (-f to follow)", (*App).logs},

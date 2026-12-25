@@ -509,3 +509,89 @@ func TestDiffOfAGivenVersionAgainstAnother(t *testing.T) {
 		t.Errorf("missing: exit %d, err %q", r.code, r.err.String())
 	}
 }
+
+// --- plan ---------------------------------------------------------------------
+
+func planFlagOn(f *fakeAPI, on bool) {
+	f.json("GET /feature-flags", 200, map[string]any{
+		"flags": map[string]bool{"deployment_plan": on}, "early_access": false,
+	})
+}
+
+func TestPlanWaitsForItsFlag(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	writeFile(t, dir, "compose.yaml", webCompose)
+	planFlagOn(f, false)
+
+	r := testApp(t, dir, "", "plan")
+
+	if r.code == 0 || !strings.Contains(r.err.String(), "still rolling out") {
+		t.Fatalf("exit %d: %s", r.code, r.err.String())
+	}
+}
+
+func TestPlanPrintsWhatADeployWouldChange(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	writeFile(t, dir, "compose.yaml", webCompose)
+	planFlagOn(f, true)
+	f.project()
+	f.json("POST /projects/"+projectID+"/deployments/validate", 200, map[string]any{
+		"valid": true, "errors": []string{}, "notices": []string{},
+		"plan": map[string]any{
+			"version": nil, "against_version": 3,
+			"services_added": []string{}, "services_removed": []string{"old"},
+			"services_changed": []map[string]any{{
+				"name": "web", "image_from": "nginx:1.27", "image_to": "nginx",
+				"env_removed": []string{"MODE"},
+			}},
+			"changed": []string{}, "volume_warnings": []string{},
+		},
+	})
+
+	r := testApp(t, dir, "", "plan")
+
+	out := r.out.String()
+	for _, want := range []string{
+		"What deploying compose.yaml would change in shop (live: v3):",
+		"- old (removed)", "~ web", "image: nginx:1.27 -> nginx", "env removed: MODE",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q (exit %d, err %q)", want, out, r.code, r.err.String())
+		}
+	}
+	if f.called("POST /projects/" + projectID + "/deployments") {
+		t.Error("plan deployed")
+	}
+}
+
+func TestPlanBeforeTheFirstDeployAndOnErrors(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	writeFile(t, dir, "compose.yaml", webCompose)
+	planFlagOn(f, true)
+	f.project()
+	valid := true
+	f.on("POST /projects/"+projectID+"/deployments/validate", func(w http.ResponseWriter, r *http.Request) {
+		body := map[string]any{"valid": valid, "errors": []string{}, "notices": []string{}, "plan": nil}
+		if !valid {
+			body["errors"] = []string{"web: privileged isn't allowed"}
+		}
+		_ = json.NewEncoder(w).Encode(body)
+	})
+
+	if r := testApp(t, dir, "", "plan"); r.code != 0 || !strings.Contains(r.out.String(), "Nothing is deployed in shop yet") {
+		t.Errorf("first: exit %d, out %q, err %q", r.code, r.out.String(), r.err.String())
+	}
+	valid = false
+	if r := testApp(t, dir, "", "plan"); r.code != 1 || !strings.Contains(r.out.String(), "Error: web: privileged") || !strings.Contains(r.err.String(), "wouldn't deploy to shop") {
+		t.Errorf("invalid: exit %d, out %q, err %q", r.code, r.out.String(), r.err.String())
+	}
+}
