@@ -146,8 +146,11 @@ func commandSpecs() map[string]cmdSpec {
 				}
 				return kNone
 			}},
-		"cron": {subs: subcommands["cron"], args: func(sub string, n int) valueKind {
-			if (sub == "run" || sub == "logs") && n == 0 {
+		"cron": {flags: projectFlags(map[string]valueKind{
+			"json": kBool, "image": kFree, "schedule": kFree, "command": kFree, "timezone": kFree,
+			"cpu": kFree, "memory": kFree, "timeout": kFree, "env": kFree, "in-project": kBool, "region": kFree,
+		}), subs: subcommands["cron"], args: func(sub string, n int) valueKind {
+			if sub != "ls" && sub != "list" && sub != "create" && n == 0 {
 				return kCronJob
 			}
 			return kNone
@@ -170,6 +173,9 @@ func commandSpecs() map[string]cmdSpec {
 			"json": kBool, "all": kBool, "subject": kFree, "message": kFree, "m": kFree,
 			"message-file": kFile, "category": kFree, "topic": kFree, "attach": kFile,
 		}), subs: subcommands["support"]},
+		"backups": {flags: projectFlags(map[string]valueKind{
+			"json": kBool, "detach": kBool, "wait": kBool, "o": kFile,
+		}), subs: subcommands["backups"]},
 		"keep":    {flags: projectFlags(nil)},
 		"restore": {flags: projectFlags(nil)},
 		"dev": {

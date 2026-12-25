@@ -393,17 +393,24 @@ func (a *App) env(ctx context.Context, args []string) error {
 // cron -----------------------------------------------------------------------
 
 func (a *App) cron(ctx context.Context, args []string) error {
-	usage := "cron ls | cron run NAME | cron logs NAME"
-	if len(args) == 0 {
-		args = []string{"ls"}
+	usage := "cron ls | cron run NAME | cron logs NAME | cron show NAME | " +
+		"cron create NAME --image IMAGE --schedule CRON [--command CMD] [--in-project] | " +
+		"cron set NAME [--schedule CRON] [--image IMAGE] [--command CMD]... | cron pause NAME | cron resume NAME"
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		args = append([]string{"ls"}, args...)
 	}
 	fs := a.flags(usage, "cron")
-	if err := fs.Parse(args[1:]); err != nil {
+	spec := cronSpecFlags(fs)
+	asJSON := fs.Bool("json", false, "with ls, show, create or set: print the result as JSON")
+	if err := fs.Parse(interspersed(args[1:], cronValueFlags)); err != nil {
 		return err
 	}
 	client, err := a.client()
 	if err != nil {
 		return err
+	}
+	if cronManaging[args[0]] {
+		return a.cronManage(ctx, client, args[0], fs.Args(), spec, *asJSON)
 	}
 	var jobs []api.CronJob
 	if err := client.Get(ctx, "/cron-jobs", &jobs); err != nil {
@@ -419,8 +426,14 @@ func (a *App) cron(ctx context.Context, args []string) error {
 	}
 	switch args[0] {
 	case "ls", "list":
+		if *asJSON {
+			if jobs == nil {
+				jobs = []api.CronJob{}
+			}
+			return a.printJSON(jobs)
+		}
 		if len(jobs) == 0 {
-			a.printf("No cron jobs. Add x-cargoforge.schedule to a service, or create one in the dashboard.\n")
+			a.printf("No cron jobs. Add x-cargoforge.schedule to a service, or create one with `cargoforge cron create`.\n")
 			return nil
 		}
 		for _, j := range jobs {
