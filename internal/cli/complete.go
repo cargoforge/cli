@@ -123,6 +123,7 @@ func commandSpecs() map[string]cmdSpec {
 		"rollback":    {flags: projectFlags(map[string]valueKind{"detach": kBool}), args: first(kVersion)},
 		"promote":     {flags: projectFlags(map[string]valueKind{"detach": kBool, "from": kProject})},
 		"diff":        {flags: projectFlags(map[string]valueKind{"against": kVersion, "json": kBool}), args: first(kVersion)},
+		"timeline":    {flags: projectFlags(map[string]valueKind{"attempt": kFree, "runs": kBool, "layers": kBool, "json": kBool})},
 		"redeploy":    {flags: projectFlags(map[string]valueKind{"detach": kBool})},
 		"move": {flags: map[string]valueKind{"name": kFree, "region": kFree, "skip": kFree, "ssh-port": kFree,
 			"plan": kBool, "stop": kBool, "yes": kBool, "here": kBool}},
