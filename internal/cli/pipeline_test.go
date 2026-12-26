@@ -208,3 +208,40 @@ func TestPipelineSaysSoWhileTheFlagIsOff(t *testing.T) {
 		t.Fatalf("exit %d: %s", r.code, r.err.String())
 	}
 }
+
+func TestPipelineShowSaysWhichStepsCameFromTheCache(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	f.pipelinesOn(true)
+	dir := t.TempDir()
+	linked(t, dir)
+	f.project()
+	base := "/projects/" + projectID + "/pipelines/" + pipelineID
+	f.json("GET "+base, 200, map[string]any{"finished": true, "pipeline": map[string]any{
+		"id": pipelineID, "state": "passed", "cost_micros": 300_000, "saved_micros": 1_200_000,
+		"created_at": "2026-12-25T10:00:00Z",
+		"steps": []map[string]any{
+			{
+				"name": "deps", "state": "passed", "needs": []string{}, "cache": true,
+				"cached_from":  map[string]any{"pipeline_id": "44444444-4444-4444-4444-444444444444", "step": "deps"},
+				"saved_micros": 1_200_000, "cost_micros": 300_000,
+				"started_at": "2026-12-25T10:00:00Z", "finished_at": "2026-12-25T10:00:00Z",
+			},
+			{"name": "test", "state": "passed", "needs": []string{"deps"}},
+		},
+	}})
+
+	show := testApp(t, dir, "", "pipeline", "show", pipelineID)
+	if show.code != 0 {
+		t.Fatalf("exit %d: %s", show.code, show.err.String())
+	}
+	for _, want := range []string{
+		"passed ($0.30, $1.20 saved by the cache)",
+		"deps: passed (cached from deps in 44444444, saved $1.20)",
+		"test: passed  [needs deps]",
+	} {
+		if !strings.Contains(show.out.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, show.out.String())
+		}
+	}
+}

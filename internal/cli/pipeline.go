@@ -24,29 +24,39 @@ const pipelinesFlag = "pipelines"
 var pipelineFiles = []string{"cargoforge-pipeline.yml", "cargoforge-pipeline.yaml", "pipeline.yml", "pipeline.yaml"}
 
 type pipelineStep struct {
-	Name          string     `json:"name"`
-	State         string     `json:"state"`
-	Image         string     `json:"image"`
-	Command       []string   `json:"command"`
-	Needs         []string   `json:"needs"`
-	WaitingReason *string    `json:"waiting_reason"`
-	ExitCode      *int       `json:"exit_code"`
-	Error         *string    `json:"error"`
-	OutputBytes   *int64     `json:"output_bytes"`
-	CostMicros    *int64     `json:"cost_micros"`
-	StartedAt     *time.Time `json:"started_at"`
-	FinishedAt    *time.Time `json:"finished_at"`
+	Name          string   `json:"name"`
+	State         string   `json:"state"`
+	Image         string   `json:"image"`
+	Command       []string `json:"command"`
+	Needs         []string `json:"needs"`
+	WaitingReason *string  `json:"waiting_reason"`
+	ExitCode      *int     `json:"exit_code"`
+	Error         *string  `json:"error"`
+	OutputBytes   *int64   `json:"output_bytes"`
+	CostMicros    *int64   `json:"cost_micros"`
+	// Served from the cache (flag pipeline_step_cache): where from, and
+	// what it saved.
+	CachedFrom  *pipelineCachedFrom `json:"cached_from"`
+	SavedMicros *int64              `json:"saved_micros"`
+	StartedAt   *time.Time          `json:"started_at"`
+	FinishedAt  *time.Time          `json:"finished_at"`
+}
+
+type pipelineCachedFrom struct {
+	PipelineID string `json:"pipeline_id"`
+	Step       string `json:"step"`
 }
 
 type pipelineRun struct {
-	ID         string         `json:"id"`
-	State      string         `json:"state"`
-	Error      *string        `json:"error"`
-	Steps      []pipelineStep `json:"steps"`
-	HasFiles   bool           `json:"has_files"`
-	CostMicros int64          `json:"cost_micros"`
-	CreatedAt  time.Time      `json:"created_at"`
-	FinishedAt *time.Time     `json:"finished_at"`
+	ID          string         `json:"id"`
+	State       string         `json:"state"`
+	Error       *string        `json:"error"`
+	Steps       []pipelineStep `json:"steps"`
+	HasFiles    bool           `json:"has_files"`
+	CostMicros  int64          `json:"cost_micros"`
+	SavedMicros int64          `json:"saved_micros"`
+	CreatedAt   time.Time      `json:"created_at"`
+	FinishedAt  *time.Time     `json:"finished_at"`
 }
 
 type pipelineWait struct {
@@ -237,7 +247,7 @@ func (a *App) pipelineRun(ctx context.Context, client *api.Client, base, file st
 			return err
 		}
 	} else {
-		a.printf("Pipeline %s %s (%s).\n", run.ID, run.State, dollarsFromMicros(run.CostMicros))
+		a.printf("Pipeline %s %s (%s).\n", run.ID, run.State, pipelineCost(run))
 		for _, step := range run.Steps {
 			if step.State == "failed" {
 				a.printf("`cargoforge pipeline logs %s %s` shows what %s printed.\n", run.ID, step.Name, step.Name)
@@ -276,6 +286,14 @@ func findPipelineFile(dir, file string) (string, error) {
 
 func stepStatus(step pipelineStep) string {
 	text := step.State
+	if step.CachedFrom != nil {
+		text += " (cached from " + step.CachedFrom.Step + " in " + shortID(step.CachedFrom.PipelineID)
+		if step.SavedMicros != nil && *step.SavedMicros > 0 {
+			text += ", saved " + dollarsFromMicros(*step.SavedMicros)
+		}
+		text += ")"
+		return text
+	}
 	if step.ExitCode != nil && step.State == "failed" {
 		text += fmt.Sprintf(" (exit %d)", *step.ExitCode)
 	}
@@ -289,7 +307,7 @@ func stepStatus(step pipelineStep) string {
 }
 
 func (a *App) printPipeline(run pipelineRun) {
-	a.printf("Pipeline %s: %s (%s)\n", run.ID, run.State, dollarsFromMicros(run.CostMicros))
+	a.printf("Pipeline %s: %s (%s)\n", run.ID, run.State, pipelineCost(run))
 	if run.Error != nil && *run.Error != "" {
 		a.printf("%s\n", *run.Error)
 	}
@@ -303,6 +321,16 @@ func (a *App) printPipeline(run pipelineRun) {
 		}
 		a.printf("%s\n", line)
 	}
+}
+
+// pipelineCost is the run's cost, and what the cache saved when it saved
+// anything.
+func pipelineCost(run pipelineRun) string {
+	text := dollarsFromMicros(run.CostMicros)
+	if run.SavedMicros > 0 {
+		text += ", " + dollarsFromMicros(run.SavedMicros) + " saved by the cache"
+	}
+	return text
 }
 
 // dollarsFromMicros shows millionths of a dollar as dollars, to the cent
