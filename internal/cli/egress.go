@@ -36,8 +36,8 @@ type egressState struct {
 
 func (a *App) egress(ctx context.Context, args []string) error {
 	usage := "egress [status] | egress on | egress off | egress allow HOST... | egress disallow HOST..."
-	if len(args) == 0 {
-		args = []string{"status"}
+	if len(args) == 0 || asksForHelp(args) {
+		args = append([]string{"status"}, args...)
 	}
 	fs := a.flags(usage, "egress")
 	projectName := projectFlag(fs, "project name or id")

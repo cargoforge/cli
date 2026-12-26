@@ -184,6 +184,12 @@ func (a *App) usage() {
 	fmt.Fprintln(a.Out, "Docs: https://docs.cargoforge.dev/automate/cli/")
 }
 
+// asksForHelp says whether a command was given only -h or --help, where a
+// subcommand is expected.
+func asksForHelp(args []string) bool {
+	return len(args) > 0 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help")
+}
+
 func (a *App) flags(name, usage string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(a.Err)

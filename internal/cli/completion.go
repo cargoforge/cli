@@ -37,6 +37,9 @@ var subcommands = map[string][]string{
 }
 
 func (a *App) completion(_ context.Context, args []string) error {
+	if asksForHelp(args) {
+		return a.flags("completion bash|zsh|fish", "completion").Parse(args)
+	}
 	if len(args) != 1 {
 		return errors.New("usage: cargoforge completion bash|zsh|fish")
 	}

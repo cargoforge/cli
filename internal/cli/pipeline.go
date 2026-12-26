@@ -66,6 +66,9 @@ type pipelineWait struct {
 
 func (a *App) pipeline(ctx context.Context, args []string) error {
 	usage := "pipeline run [-f pipeline.yml] [--no-files] [--detach] [--json] | pipeline ls | pipeline show ID | pipeline logs ID STEP | pipeline cancel ID"
+	if asksForHelp(args) {
+		args = append([]string{"run"}, args...)
+	}
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return errors.New("usage: cargoforge " + usage)
 	}

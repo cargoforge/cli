@@ -313,8 +313,8 @@ func (a *App) followLogs(ctx context.Context, client *api.Client, project *api.P
 
 func (a *App) env(ctx context.Context, args []string) error {
 	usage := "env ls | env set KEY=VALUE... | env set KEY < file | env unset KEY..."
-	if len(args) == 0 {
-		args = []string{"ls"}
+	if len(args) == 0 || asksForHelp(args) {
+		args = append([]string{"ls"}, args...)
 	}
 	fs := a.flags(usage, "env")
 	projectName := projectFlag(fs, "project name or id")

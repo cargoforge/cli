@@ -40,6 +40,9 @@ type ciTrusts struct {
 
 func (a *App) ci(ctx context.Context, args []string) error {
 	usage := "ci trust add (--github OWNER/REPO | --gitlab GROUP/PROJECT) [--ref BRANCH|refs/...] [--environment NAME] | ci trust ls | ci trust rm ID"
+	if asksForHelp(args) {
+		args = append([]string{"trust"}, args...)
+	}
 	if len(args) == 0 || args[0] != "trust" {
 		return errors.New("usage: cargoforge " + usage)
 	}
