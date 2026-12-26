@@ -169,7 +169,9 @@ func commandSpecs() map[string]cmdSpec {
 			}
 			return kFile // the command and its arguments
 		}},
-		"runs":     {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["runs"]},
+		"runs": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["runs"]},
+		"pipeline": {flags: projectFlags(map[string]valueKind{"json": kBool, "f": kFile, "no-files": kBool, "detach": kBool}),
+			subs: subcommands["pipeline"]},
 		"dead-man": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["dead-man"]},
 		"locked-page": {flags: projectFlags(map[string]valueKind{"json": kBool, "title": kFree, "message": kFree, "message-file": kFile, "link": kFree}),
 			subs: subcommands["locked-page"]},

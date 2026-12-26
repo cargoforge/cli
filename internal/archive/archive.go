@@ -24,6 +24,8 @@ import (
 type Context struct {
 	Dir        string
 	Dockerfile string
+	// SkipLocal leaves out the context's .git and .cargoforge folders.
+	SkipLocal bool
 }
 
 // Result is the packed archive, in a temporary file the caller removes.
@@ -38,6 +40,16 @@ type Result struct {
 func Within(root, p string) bool {
 	rel, err := filepath.Rel(root, p)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// PackFolder packs everything in dir (minus what its .dockerignore
+// excludes, and its .git and .cargoforge folders): the files a pipeline's steps start with.
+func PackFolder(dir string) (*Result, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	return Pack(dir, []Context{{Dir: dir, SkipLocal: true}}, nil)
 }
 
 // Pack writes the archive. Every path must be inside root; entries are
@@ -79,6 +91,9 @@ func Pack(root string, contexts []Context, extra []string) (*Result, error) {
 				return nil
 			}
 			rel, _ := filepath.Rel(ctx.Dir, p)
+			if ctx.SkipLocal && d.IsDir() && (rel == ".git" || rel == ".cargoforge") {
+				return filepath.SkipDir
+			}
 			if matcher.Excluded(filepath.ToSlash(rel)) {
 				if d.IsDir() && !matcher.HasNegations {
 					return filepath.SkipDir
@@ -92,6 +107,10 @@ func Pack(root string, contexts []Context, extra []string) (*Result, error) {
 		})
 		if err != nil {
 			return nil, err
+		}
+		// A folder with no Dockerfile (PackFolder) stops here.
+		if ctx.Dockerfile == "" {
+			continue
 		}
 		// `docker build` always sends these, even when .dockerignore'd.
 		if _, err := os.Stat(ctx.Dockerfile); err != nil {

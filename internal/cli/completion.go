@@ -24,6 +24,7 @@ var subcommands = map[string][]string{
 	"ci":          {"trust"},
 	"cron":        {"ls", "run", "logs", "show", "create", "set", "pause", "resume"},
 	"runs":        {"ls", "show"},
+	"pipeline":    {"run", "ls", "show", "logs", "cancel"},
 	"backups":     {"ls", "create", "show", "download"},
 	"dead-man":    {"status", "check-in", "on", "off"},
 	"locked-page": {"show", "set", "clear"},
