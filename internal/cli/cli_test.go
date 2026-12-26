@@ -622,3 +622,43 @@ func TestEgressOnOffAllowAndDisallow(t *testing.T) {
 		t.Fatalf("disallow: %s", r.err.String())
 	}
 }
+
+func TestEgressShowsWhatABundleStandsFor(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	f.project()
+	base := "/projects/" + projectID + "/egress"
+	pypi := map[string]any{
+		"name": "pypi", "description": "Python packages",
+		"hosts": []string{"pypi.org", "files.pythonhosted.org"},
+	}
+	npm := map[string]any{"name": "npm", "description": "JavaScript packages", "hosts": []string{"registry.npmjs.org"}}
+	state := map[string]any{
+		"policy": "allowlist", "can_turn_off": false, "declared_hosts": []string{"pypi"},
+		"allowed_hosts": []string{"api.stripe.com", "npm"}, "default_deny": true,
+		"blocked": []map[string]any{}, "bundles": []map[string]any{pypi, npm},
+	}
+	f.json("GET "+base, 200, state)
+	f.json("POST "+base+"/hosts", 200, state)
+
+	r := testApp(t, dir, "", "egress")
+	out := r.out.String()
+	for _, want := range []string{
+		"pypi  (compose file) = pypi.org, files.pythonhosted.org",
+		"  api.stripe.com\n",
+		"  npm = registry.npmjs.org",
+		"Bundles you can allow by name: pypi, npm.",
+	} {
+		if r.code != 0 || !strings.Contains(out, want) {
+			t.Fatalf("status lacks %q:\n%s %s", want, out, r.err.String())
+		}
+	}
+	if r := testApp(t, dir, "", "egress", "allow", "github"); r.code != 0 {
+		t.Fatalf("allow: %s", r.err.String())
+	}
+	if got := f.body("POST " + base + "/hosts")["host"]; got != "github" {
+		t.Errorf("host = %v", got)
+	}
+}

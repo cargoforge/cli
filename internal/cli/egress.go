@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/cargoforge/cli/internal/api"
 )
@@ -15,13 +16,20 @@ import (
 // connections to. "allowlist" (the default for new projects) lets them reach
 // only the hosts its compose file declares (x-cargoforge.egress) and the ones
 // added here; "open" lets them reach anywhere (Cargo plan, or a project that
-// was open already). Inbound requests are never affected.
+// was open already). Inbound requests are never affected. A bundle's name
+// (pypi, npm, github...) goes wherever a host does and stands for its hosts.
 
 type egressBlocked struct {
 	Address  string  `json:"address"`
 	Port     int     `json:"port"`
 	Attempts int     `json:"attempts"`
 	Hostname *string `json:"hostname"`
+}
+
+type egressBundle struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Hosts       []string `json:"hosts"`
 }
 
 type egressState struct {
@@ -32,6 +40,7 @@ type egressState struct {
 	Blocked       []egressBlocked `json:"blocked"`
 	Enforced      *bool           `json:"enforced"`
 	DefaultDeny   bool            `json:"default_deny"`
+	Bundles       []egressBundle  `json:"bundles"`
 }
 
 func (a *App) egress(ctx context.Context, args []string) error {
@@ -108,11 +117,15 @@ func (a *App) printEgress(s *egressState) {
 	if len(s.DeclaredHosts) == 0 && len(s.AllowedHosts) == 0 {
 		a.printf("  (none yet)\n")
 	}
+	bundles := map[string]egressBundle{}
+	for _, b := range s.Bundles {
+		bundles[b.Name] = b
+	}
 	for _, h := range s.DeclaredHosts {
-		a.printf("  %s  (compose file)\n", h)
+		a.printf("  %s  (compose file)%s\n", h, bundleHosts(bundles, h))
 	}
 	for _, h := range s.AllowedHosts {
-		a.printf("  %s\n", h)
+		a.printf("  %s%s\n", h, bundleHosts(bundles, h))
 	}
 	if s.Enforced != nil && !*s.Enforced {
 		a.printf("Note: the server running this project doesn't enforce it yet.\n")
@@ -128,9 +141,26 @@ func (a *App) printEgress(s *egressState) {
 		}
 		a.printf("Allow one with `cargoforge egress allow HOST`.\n")
 	}
+	if len(s.Bundles) > 0 {
+		names := make([]string, 0, len(s.Bundles))
+		for _, b := range s.Bundles {
+			names = append(names, b.Name)
+		}
+		a.printf("Bundles you can allow by name: %s.\n", strings.Join(names, ", "))
+	}
 	if s.CanTurnOff {
 		a.printf("Turn the restriction off with `cargoforge egress off`.\n")
 	}
+}
+
+// bundleHosts is what a bundle's name stands for, " = host, host", or "" for
+// a plain host.
+func bundleHosts(bundles map[string]egressBundle, name string) string {
+	b, ok := bundles[name]
+	if !ok {
+		return ""
+	}
+	return " = " + strings.Join(b.Hosts, ", ")
 }
 
 func plural(n int) string {
