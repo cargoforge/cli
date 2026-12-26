@@ -177,6 +177,15 @@ func commandSpecs() map[string]cmdSpec {
 			subs: subcommands["locked-page"]},
 		"webhooks": {flags: projectFlags(map[string]valueKind{"json": kBool, "events": kFree, "description": kFree, "limit": kFree}),
 			subs: subcommands["webhooks"]},
+		"environment": {flags: projectFlags(map[string]valueKind{"json": kBool, "name": kFree, "ttl": kFree, "m": kFree,
+			"rm": kFree, "no-redeploy": kBool, "title": kFree, "body": kFree, "ready": kBool, "method": kFree, "delete-branch": kBool}),
+			subs: subcommands["environment"],
+			args: func(sub string, n int) valueKind {
+				if sub == "commit" && n > 0 {
+					return kFile
+				}
+				return kFree
+			}},
 		"domains": {flags: projectFlags(map[string]valueKind{"json": kBool, "service": kService, "yes": kBool}),
 			subs: subcommands["domains"],
 			args: func(sub string, n int) valueKind {

@@ -84,6 +84,7 @@ func commands() []command {
 		{"extend", "Give a sandbox more time (like `extend 30m`)", (*App).extend},
 		{"end", "Delete a sandbox now", (*App).end},
 		{"test", "Run a test command in a copy of the project made for it, and delete the copy", (*App).testRun},
+		{"environment", "Work on a branch of the connected repo in a sandbox built from it, then open a pull request", (*App).environment},
 		{"ci", "Say which CI jobs may deploy without a stored key (ci trust add|ls|rm)", (*App).ci},
 		{"open", "Open a service's address in the browser", (*App).open},
 		{"env", "List, set or unset the project's environment variables", (*App).env},
