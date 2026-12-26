@@ -236,6 +236,7 @@ func TestLogoutRevokesTheTokenAndForgetsIt(t *testing.T) {
 func TestSignedOutCommandsSaySo(t *testing.T) {
 	t.Setenv("CARGOFORGE_CONFIG_DIR", t.TempDir())
 	t.Setenv("CARGOFORGE_TOKEN", "")
+	notInCI(t)
 	r := testApp(t, t.TempDir(), "", "status")
 	if r.code != exitAuth || !strings.Contains(r.err.String(), "cargoforge login") {
 		t.Errorf("exit %d, err %q", r.code, r.err.String())

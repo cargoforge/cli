@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -23,6 +25,27 @@ func inCI(t *testing.T, f *fakeAPI) {
 	t.Setenv("CARGOFORGE_OIDC_AUDIENCE", "")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+	notInCI(t)
+}
+
+// notInCI: no CI's own variables, even when the tests run in one.
+func notInCI(t *testing.T) {
+	t.Helper()
+	t.Setenv("GITHUB_ACTIONS", "")
+	t.Setenv("GITLAB_CI", "")
+	t.Setenv("CI", "")
+}
+
+// idToken is a CI identity token with these claims (unsigned: the fake API
+// doesn't check it).
+func idToken(t *testing.T, claims map[string]any) string {
+	t.Helper()
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := base64.RawURLEncoding.EncodeToString
+	return enc([]byte(`{"alg":"RS256","kid":"k"}`)) + "." + enc(payload) + ".sig"
 }
 
 func (f *fakeAPI) ciKey() {
@@ -203,6 +226,126 @@ func TestARefusedTradeSaysWhy(t *testing.T) {
 
 	if r.code == 0 || !strings.Contains(r.err.String(), "No project trusts github jobs of acme/web") {
 		t.Fatalf("exit %d: %s", r.code, r.err.String())
+	}
+}
+
+func TestARefusedIdentityTokenDoesntSayToLogIn(t *testing.T) {
+	f := newFakeAPI(t)
+	inCI(t, f)
+	t.Setenv("CARGOFORGE_ID_TOKEN", idToken(t, map[string]any{
+		"iss": "https://token.actions.githubusercontent.com", "aud": "https://elsewhere.example",
+		"repository": "acme/web", "ref": "refs/heads/main",
+	}))
+	f.json("POST /ci/token", 401, map[string]any{"detail": map[string]any{
+		"message": "That token is for another audience. Ask your CI for one with the audience https://api.example.",
+		"code":    "wrong_audience",
+	}})
+
+	r := testApp(t, t.TempDir(), "", "status")
+
+	msg := r.err.String()
+	if r.code == 0 || strings.Contains(msg, "cargoforge login") {
+		t.Fatalf("exit %d: %s", r.code, msg)
+	}
+	for _, want := range []string{
+		"That token is for another audience",
+		"this job's identity token is for acme/web refs/heads/main",
+		"from https://token.actions.githubusercontent.com, audience https://elsewhere.example",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("no %q in: %s", want, msg)
+		}
+	}
+}
+
+func TestAMadeUpIdentityTokenSaysWhereItCameFrom(t *testing.T) {
+	f := newFakeAPI(t)
+	inCI(t, f)
+	t.Setenv("CARGOFORGE_ID_TOKEN", "not-a-token")
+	f.json("POST /ci/token", 401, map[string]any{"detail": map[string]any{
+		"message": "That isn't an identity token.", "code": "invalid_token",
+	}})
+
+	r := testApp(t, t.TempDir(), "", "status")
+
+	msg := r.err.String()
+	if r.code == 0 || strings.Contains(msg, "cargoforge login") ||
+		!strings.Contains(msg, "That isn't an identity token. (the identity token came from CARGOFORGE_ID_TOKEN)") {
+		t.Fatalf("exit %d: %s", r.code, msg)
+	}
+}
+
+func TestARefusedTradeWithNoMessageDoesntSayToLogIn(t *testing.T) {
+	f := newFakeAPI(t)
+	inCI(t, f)
+	t.Setenv("CARGOFORGE_ID_TOKEN", "x")
+	f.on("POST /ci/token", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+
+	r := testApp(t, t.TempDir(), "", "status")
+
+	msg := r.err.String()
+	if r.code == 0 || strings.Contains(msg, "login") || !strings.Contains(msg, "401") {
+		t.Fatalf("exit %d: %s", r.code, msg)
+	}
+}
+
+func TestATrustThatDidntMatchNamesTheJob(t *testing.T) {
+	f := newFakeAPI(t)
+	inCI(t, f)
+	t.Setenv("CARGOFORGE_ID_TOKEN", idToken(t, map[string]any{
+		"iss": "https://gitlab.com", "aud": []string{"https://api.example"},
+		"project_path": "acme/web", "ref": "v1.2", "ref_type": "tag", "environment": "staging",
+	}))
+	f.json("POST /ci/token", 403, map[string]any{"detail": map[string]any{
+		"message": "This project only trusts jobs of acme/web in the production environment.",
+		"code":    "no_trust",
+	}})
+
+	r := testApp(t, t.TempDir(), "", "status")
+
+	if !strings.Contains(r.err.String(), "production environment. (this job's identity token is for "+
+		"acme/web refs/tags/v1.2, environment staging, from https://gitlab.com, audience https://api.example)") {
+		t.Fatalf("exit %d: %s", r.code, r.err.String())
+	}
+}
+
+func TestARefusedCiKeyDoesntSayToLogIn(t *testing.T) {
+	f := newFakeAPI(t)
+	inCI(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	t.Setenv("CARGOFORGE_ID_TOKEN", "x")
+	f.ciKey()
+	f.json("GET /projects/"+projectID, 401, map[string]any{"detail": "Could not validate credentials."})
+
+	r := testApp(t, dir, "", "status")
+
+	msg := r.err.String()
+	if r.code == 0 || strings.Contains(msg, "cargoforge login") || !strings.Contains(msg, "cargoforge ci trust ls") {
+		t.Fatalf("exit %d: %s", r.code, msg)
+	}
+}
+
+func TestSignedOutInCiSaysHowACiJobGetsAKey(t *testing.T) {
+	for _, c := range []struct{ env, want string }{
+		{"GITHUB_ACTIONS", "permissions: id-token: write"},
+		{"GITLAB_CI", "in CARGOFORGE_ID_TOKEN with `id_tokens:`"},
+		{"CI", "set CARGOFORGE_ID_TOKEN to an identity token for"},
+	} {
+		t.Run(c.env, func(t *testing.T) {
+			f := newFakeAPI(t)
+			inCI(t, f)
+			t.Setenv(c.env, "true")
+
+			r := testApp(t, t.TempDir(), "", "status")
+
+			msg := r.err.String()
+			if r.code == 0 || strings.Contains(msg, "cargoforge login") || !strings.Contains(msg, c.want) {
+				t.Fatalf("exit %d: %s", r.code, msg)
+			}
+		})
 	}
 }
 

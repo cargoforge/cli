@@ -60,7 +60,7 @@ func (c *Client) PostForm(ctx context.Context, path string, fields []FormField, 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return decodeError(resp)
+		return decodeError(resp, c.LoginHint)
 	}
 	if out == nil || resp.StatusCode == http.StatusNoContent {
 		return nil

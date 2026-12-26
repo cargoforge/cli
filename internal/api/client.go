@@ -26,6 +26,10 @@ type Client struct {
 	// Working, if set, is called as each request starts; what it returns is
 	// called when the request is done.
 	Working func() func()
+	// LoginHint is what a refused key (HTTP 401) tells the user to do. ""
+	// means run `cargoforge login`, which a CI job can't do, so a client
+	// for a CI job says what that job can do instead.
+	LoginHint string
 }
 
 // New returns a client for baseURL; token may be "".
@@ -65,7 +69,7 @@ func IsStatus(err error, status int) bool {
 	return errors.As(err, &apiErr) && apiErr.Status == status
 }
 
-func decodeError(resp *http.Response) error {
+func decodeError(resp *http.Response, hint string) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	apiErr := &Error{Status: resp.StatusCode}
 	var parsed struct {
@@ -90,16 +94,19 @@ func decodeError(resp *http.Response) error {
 			apiErr.Message = validation[0].Msg
 		}
 	}
-	if apiErr.Message == "" {
-		switch resp.StatusCode {
-		case http.StatusUnauthorized:
+	// probe is what a message holds when it already gives the hint.
+	probe := hint
+	if hint == "" {
+		if apiErr.Message == "" && resp.StatusCode == http.StatusUnauthorized {
 			apiErr.Message = "not signed in, or the sign-in expired: run `cargoforge login`"
-		default:
-			apiErr.Message = fmt.Sprintf("the API answered %s", resp.Status)
 		}
+		hint, probe = "run `cargoforge login`", "login"
 	}
-	if resp.StatusCode == http.StatusUnauthorized && !strings.Contains(apiErr.Message, "login") {
-		apiErr.Message += " (run `cargoforge login`)"
+	if apiErr.Message == "" {
+		apiErr.Message = fmt.Sprintf("the API answered %s", resp.Status)
+	}
+	if resp.StatusCode == http.StatusUnauthorized && !strings.Contains(apiErr.Message, probe) {
+		apiErr.Message += " (" + hint + ")"
 	}
 	return apiErr
 }
@@ -142,7 +149,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any, hea
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return decodeError(resp)
+		return decodeError(resp, c.LoginHint)
 	}
 	if out == nil || resp.StatusCode == http.StatusNoContent {
 		return nil
@@ -178,7 +185,7 @@ func (c *Client) Stream(ctx context.Context, path string) (*http.Response, error
 	}
 	if resp.StatusCode >= 300 {
 		defer resp.Body.Close()
-		return nil, decodeError(resp)
+		return nil, decodeError(resp, c.LoginHint)
 	}
 	return resp, nil
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -163,12 +164,20 @@ type ciKey struct {
 	ProjectName string    `json:"project_name"`
 }
 
-// ciIdentityToken is this CI job's identity token for audience, or "" when
-// the job has none (not in CI, or the job wasn't given one).
-func ciIdentityToken(ctx context.Context, hc *http.Client, audience string) (string, error) {
+// ciIdentityToken is this CI job's identity token for audience, and where
+// it came from, or "" when the job has none (not in CI, or the job wasn't
+// given one).
+func ciIdentityToken(ctx context.Context, hc *http.Client, audience string) (token, source string, err error) {
 	if token := os.Getenv("CARGOFORGE_ID_TOKEN"); token != "" {
-		return token, nil
+		return token, "CARGOFORGE_ID_TOKEN", nil
 	}
+	token, err = githubIdentityToken(ctx, hc, audience)
+	return token, "GitHub Actions", err
+}
+
+// githubIdentityToken asks GitHub Actions for this job's identity token, or
+// "" when the job can't ask (not in GitHub Actions, or no id-token: write).
+func githubIdentityToken(ctx context.Context, hc *http.Client, audience string) (string, error) {
 	requestURL := os.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL")
 	requestToken := os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 	if requestURL == "" || requestToken == "" {
@@ -216,10 +225,14 @@ func (a *App) ciExchange(apiURL string) (string, error) {
 	if audience == "" {
 		audience = strings.TrimRight(apiURL, "/")
 	}
-	identity, err := ciIdentityToken(ctx, anon.HTTP, audience)
+	identity, source, err := ciIdentityToken(ctx, anon.HTTP, audience)
 	if err != nil || identity == "" {
 		return "", err
 	}
+	// A refused trade says what this job's token says about it, not to run
+	// `cargoforge login`, which can't work in a CI job.
+	job := describeIdentity(identity, source)
+	anon.LoginHint = job
 	body := map[string]any{"token": identity}
 	if want := os.Getenv("CARGOFORGE_PROJECT"); want != "" {
 		if looksLikeID(want) {
@@ -230,10 +243,101 @@ func (a *App) ciExchange(apiURL string) (string, error) {
 	}
 	var key ciKey
 	if err := anon.Post(ctx, "/ci/token", body, &key); err != nil {
+		var apiErr *api.Error
+		if errors.As(err, &apiErr) && (apiErr.Code == "no_trust" || apiErr.Code == "ambiguous") &&
+			!strings.Contains(apiErr.Message, job) {
+			// No trust took this job: say what the job is, to compare with
+			// `cargoforge ci trust ls`.
+			apiErr.Message += " (" + job + ")"
+		}
 		return "", fmt.Errorf("couldn't trade this CI job's identity token for a key: %w", err)
 	}
 	a.ciToken, a.ciExpires = key.Token, key.ExpiresAt
 	return key.Token, nil
+}
+
+// ciKeyHint is what a refused key tells a CI job to do, in place of
+// `cargoforge login`.
+const ciKeyHint = "this CI job's key was refused: check the project's CI trusts with " +
+	"`cargoforge ci trust ls`, or set CARGOFORGE_TOKEN"
+
+// describeIdentity says what a CI job's identity token is for, as the
+// trusts check it: issuer, repository, ref, environment and audience. It
+// reads the token's claims without checking them (the API does that), and
+// only names where the token came from when they can't be read.
+func describeIdentity(token, source string) string {
+	var claims map[string]any
+	parts := strings.Split(token, ".")
+	if len(parts) == 3 {
+		if payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "=")); err == nil {
+			_ = json.Unmarshal(payload, &claims)
+		}
+	}
+	text := func(key string) string {
+		switch v := claims[key].(type) {
+		case string:
+			return v
+		case []any:
+			var all []string
+			for _, item := range v {
+				if s, ok := item.(string); ok {
+					all = append(all, s)
+				}
+			}
+			return strings.Join(all, ", ")
+		}
+		return ""
+	}
+	repository, ref := text("repository"), text("ref")
+	if repository == "" {
+		// GitLab: project_path, and a bare ref with its ref_type.
+		repository = text("project_path")
+		if ref != "" && !strings.HasPrefix(ref, "refs/") {
+			if text("ref_type") == "tag" {
+				ref = "refs/tags/" + ref
+			} else {
+				ref = "refs/heads/" + ref
+			}
+		}
+	}
+	if repository == "" {
+		return "the identity token came from " + source
+	}
+	desc := "this job's identity token is for " + repository
+	if ref != "" {
+		desc += " " + ref
+	}
+	if env := text("environment"); env != "" {
+		desc += ", environment " + env
+	}
+	if iss := text("iss"); iss != "" {
+		desc += ", from " + iss
+	}
+	if aud := text("aud"); aud != "" {
+		desc += ", audience " + aud
+	}
+	return desc
+}
+
+// notSignedIn is the error for a command with no key at all. In a CI job,
+// `cargoforge login` can't work, so it says how a CI job gets a key.
+func notSignedIn(apiURL string) error {
+	audience := os.Getenv("CARGOFORGE_OIDC_AUDIENCE")
+	if audience == "" {
+		audience = strings.TrimRight(apiURL, "/")
+	}
+	switch {
+	case os.Getenv("GITHUB_ACTIONS") == "true":
+		return authf("not signed in: this GitHub Actions job has no identity token to trade for a key; " +
+			"give the workflow `permissions: id-token: write` (or set CARGOFORGE_TOKEN)")
+	case os.Getenv("GITLAB_CI") == "true":
+		return authf("not signed in: put a GitLab identity token for %s in CARGOFORGE_ID_TOKEN "+
+			"with `id_tokens:` (or set CARGOFORGE_TOKEN)", audience)
+	case os.Getenv("CI") != "":
+		return authf("not signed in: in CI, set CARGOFORGE_ID_TOKEN to an identity token for %s "+
+			"(or set CARGOFORGE_TOKEN)", audience)
+	}
+	return authf("not signed in: run `cargoforge login` (or set CARGOFORGE_TOKEN)")
 }
 
 // looksLikeID: a project id (a UUID) rather than a name.

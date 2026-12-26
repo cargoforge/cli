@@ -207,16 +207,21 @@ func (a *App) client() (*api.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	fromCI := false
 	if token == "" {
 		// In a CI job that can prove who it is (docs/oidc-deploys.md).
 		if token, err = a.ciExchange(apiURL); err != nil {
 			return nil, err
 		}
+		fromCI = token != ""
 	}
 	if token == "" {
-		return nil, authf("not signed in: run `cargoforge login` (or set CARGOFORGE_TOKEN)")
+		return nil, notSignedIn(apiURL)
 	}
 	client := api.New(apiURL, token)
+	if fromCI {
+		client.LoginHint = ciKeyHint
+	}
 	client.Working = func() func() { return a.waiting("Waiting for CargoForge") }
 	return client, nil
 }
