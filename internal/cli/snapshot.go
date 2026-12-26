@@ -28,19 +28,22 @@ type snapshotSandbox struct {
 }
 
 type snapshot struct {
-	ID        string            `json:"id"`
-	ProjectID string            `json:"project_id"`
-	Name      *string           `json:"name"`
-	State     string            `json:"state"`
-	Error     *string           `json:"error"`
-	HasData   bool              `json:"has_data"`
-	SizeBytes *int64            `json:"size_bytes"`
-	Services  []string          `json:"services"`
-	Built     bool              `json:"built"`
-	Variables int               `json:"variables"`
-	CreatedAt time.Time         `json:"created_at"`
-	ExpiresAt time.Time         `json:"expires_at"`
-	Sandboxes []snapshotSandbox `json:"sandboxes"`
+	ID        string  `json:"id"`
+	ProjectID string  `json:"project_id"`
+	Name      *string `json:"name"`
+	State     string  `json:"state"`
+	Error     *string `json:"error"`
+	HasData   bool    `json:"has_data"`
+	SizeBytes *int64  `json:"size_bytes"`
+	// Nothing written after this is in its copy of the volumes; nil until
+	// the worker has frozen them (taking one waits for that, mostly).
+	DataFrozenAt *time.Time        `json:"data_frozen_at"`
+	Services     []string          `json:"services"`
+	Built        bool              `json:"built"`
+	Variables    int               `json:"variables"`
+	CreatedAt    time.Time         `json:"created_at"`
+	ExpiresAt    time.Time         `json:"expires_at"`
+	Sandboxes    []snapshotSandbox `json:"sandboxes"`
 }
 
 func (a *App) snapshot(ctx context.Context, args []string) error {
@@ -127,6 +130,9 @@ func (a *App) snapshot(ctx context.Context, args []string) error {
 			return a.printJSON(made)
 		}
 		a.printf("Took snapshot %s of %s; %s keeps running.\n", shortID(made.ID), project.Name, project.Name)
+		if made.HasData && made.DataFrozenAt == nil {
+			a.printf("Its volumes aren't frozen yet (the server is busy): changes made before `cargoforge snapshot show %s` gives a \"Frozen at\" time may still reach its sandboxes.\n", shortID(made.ID))
+		}
 		if made.State == "making" {
 			a.printf("Its volumes are being copied. Fork it now with `cargoforge snapshot fork %s --count 3`; the sandboxes wait for the copy.\n", shortID(made.ID))
 		} else {
@@ -216,6 +222,13 @@ func (a *App) printSnapshot(s *snapshot) {
 		built = ", built again from the same source"
 	}
 	a.printf("Data: %s; %d variable(s)%s\n", data, s.Variables, built)
+	if s.HasData {
+		if s.DataFrozenAt != nil {
+			a.printf("Frozen at %s: nothing written after that is in it\n", s.DataFrozenAt.Local().Format("Jan 2 15:04:05"))
+		} else {
+			a.printf("Frozen at: not yet\n")
+		}
+	}
 	if s.Error != nil {
 		a.printf("Failed: %s\n", *s.Error)
 	}
