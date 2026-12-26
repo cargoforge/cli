@@ -51,7 +51,7 @@ func (a *App) webhooks(ctx context.Context, args []string) error {
 	events := fs.String("events", "", "with add: the events to send, comma-separated (see `cargoforge webhooks`)")
 	description := fs.String("description", "", "with add: a note on what receives it")
 	limit := fs.Int("limit", 20, "with deliveries: how many to show (up to 100)")
-	asJSON := fs.Bool("json", false, "print the result as JSON")
+	asJSON := a.jsonFlag(fs, "print the result as JSON")
 	if err := fs.Parse(interspersed(args[1:], map[string]bool{
 		"project": true, "p": true, "events": true, "description": true, "limit": true,
 	})); err != nil {
@@ -142,6 +142,9 @@ func (a *App) webhooks(ctx context.Context, args []string) error {
 		}
 		if err := client.Do(ctx, http.MethodDelete, base+"/"+api.Escape(w.ID), nil, nil, nil); err != nil {
 			return err
+		}
+		if a.json {
+			return a.printJSON(map[string]any{"removed": w})
 		}
 		a.printf("Removed the webhook to %s.\n", w.URL)
 		return nil

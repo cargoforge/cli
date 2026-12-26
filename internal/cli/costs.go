@@ -61,7 +61,7 @@ func (a *App) costs(ctx context.Context, args []string) error {
 	usage := "costs [--project NAME] [--json]"
 	fs := a.flags(usage, "costs")
 	projectName := projectFlag(fs, "project name or id")
-	asJSON := fs.Bool("json", false, "print the costs as JSON")
+	asJSON := a.jsonFlag(fs, "print the costs as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

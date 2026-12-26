@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -17,15 +16,16 @@ import (
 const forkFlag = "project_forks"
 
 func (a *App) fork(ctx context.Context, args []string) error {
-	fs := a.flags("fork NEW_NAME [--project NAME] [--ttl 1h] [--detach]", "fork")
+	fs := a.flags("fork NEW_NAME [--project NAME] [--ttl 1h] [--detach] [--json]", "fork")
 	projectName := projectFlag(fs, "the project to copy (default: the one this folder is linked to)")
 	ttlFlag := fs.String("ttl", "", "make a sandbox that deletes itself this long from now, like 30m (up to 1h)")
 	detach := fs.Bool("detach", false, "don't wait for it to finish")
+	a.jsonFlag(fs, "print the copy, its deployment and its addresses as JSON (progress goes to stderr)")
 	if err := fs.Parse(interspersed(args, map[string]bool{"project": true, "p": true, "ttl": true})); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("name the copy: cargoforge fork NEW_NAME")
+		return usagef("name the copy: cargoforge fork NEW_NAME")
 	}
 	body := map[string]any{"name": fs.Arg(0)}
 	if *ttlFlag != "" {
@@ -56,6 +56,9 @@ func (a *App) fork(ctx context.Context, args []string) error {
 		return err
 	}
 	a.printf("Forking %s into %s. %s keeps running; its cron jobs are paused in the copy.\n", source.Name, fork.Name, source.Name)
+	if a.json {
+		return a.deployJSON(ctx, client, &fork, *d, *detach, &deployResult{ForkedFrom: source})
+	}
 	if *detach {
 		a.printf("Follow it with `cargoforge status --project %q`.\n", fork.Name)
 		return nil

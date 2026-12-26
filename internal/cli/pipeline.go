@@ -78,7 +78,7 @@ func (a *App) pipeline(ctx context.Context, args []string) error {
 	file := fs.String("f", "", "the pipeline file (default: cargoforge-pipeline.yml or pipeline.yml here)")
 	noFiles := fs.Bool("no-files", false, "start the steps with an empty /workspace instead of this folder's files")
 	detach := fs.Bool("detach", false, "start it and print its id, without waiting")
-	asJSON := fs.Bool("json", false, "print the pipeline as JSON")
+	asJSON := a.jsonFlag(fs, "print the pipeline as JSON")
 	if err := fs.Parse(interspersed(args[1:], map[string]bool{"project": true, "p": true, "f": true})); err != nil {
 		return err
 	}
@@ -245,27 +245,29 @@ func (a *App) pipelineRun(ctx context.Context, client *api.Client, base, file st
 		run = wait.Pipeline
 		report(run)
 	}
+	var failed error
+	if run.State != "passed" {
+		msg := "the pipeline " + run.State
+		if run.Error != nil && *run.Error != "" {
+			msg = *run.Error
+		}
+		failed = &exitCodeError{code: 1, msg: msg}
+	}
 	if asJSON {
-		if err := a.printJSON(run); err != nil {
-			return err
+		out := struct {
+			pipelineRun
+			Error *jsonError `json:"cli_error,omitempty"`
+		}{pipelineRun: run}
+		return a.printResult(&out, failed, func(e *jsonError) { out.Error = e })
+	}
+	a.printf("Pipeline %s %s (%s).\n", run.ID, run.State, pipelineCost(run))
+	for _, step := range run.Steps {
+		if step.State == "failed" {
+			a.printf("`cargoforge pipeline logs %s %s` shows what %s printed.\n", run.ID, step.Name, step.Name)
+			break
 		}
-	} else {
-		a.printf("Pipeline %s %s (%s).\n", run.ID, run.State, pipelineCost(run))
-		for _, step := range run.Steps {
-			if step.State == "failed" {
-				a.printf("`cargoforge pipeline logs %s %s` shows what %s printed.\n", run.ID, step.Name, step.Name)
-				break
-			}
-		}
 	}
-	if run.State == "passed" {
-		return nil
-	}
-	msg := "the pipeline " + run.State
-	if run.Error != nil && *run.Error != "" {
-		msg = *run.Error
-	}
-	return &exitCodeError{code: 1, msg: msg}
+	return failed
 }
 
 func findPipelineFile(dir, file string) (string, error) {

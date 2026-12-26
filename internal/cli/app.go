@@ -41,6 +41,15 @@ type App struct {
 	in         *bufio.Reader
 	progress   *progress // nil shows none
 	noProgress bool      // --no-progress
+	// json: --json was given, so stdout holds one JSON document and what's
+	// for a person goes to stderr (output.go).
+	json bool
+	// badFlags: the command's flags didn't parse (exit code 2).
+	badFlags bool
+	// printedJSON: the command's JSON document is out.
+	printedJSON bool
+	// notices are what a deploy's validation said, for --json.
+	notices []string
 	// A CI job's traded key and when it expires (ci.go).
 	ciToken   string
 	ciExpires time.Time
@@ -149,29 +158,16 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	}
 	for _, c := range commands() {
 		if c.name == args[0] {
-			err := c.run(a, ctx, args[1:])
-			if err == nil {
-				return 0
-			}
-			if errors.Is(err, flag.ErrHelp) {
-				return 0
-			}
-			if errors.Is(err, context.Canceled) {
-				return 130
-			}
-			var exit *exitCodeError
-			if errors.As(err, &exit) {
-				if exit.msg != "" {
-					fmt.Fprintln(a.Err, "Error: "+exit.msg)
-				}
-				return exit.code
-			}
-			fmt.Fprintln(a.Err, "Error: "+err.Error())
-			return 1
+			return a.finish(c.run(a, ctx, args[1:]), args[1:])
 		}
 	}
 	fmt.Fprintf(a.Err, "Unknown command %q. Run `cargoforge help`.\n", args[0])
-	return 2
+	if wantsJSON(args[1:]) {
+		_ = a.printJSON(map[string]jsonError{"cli_error": {
+			Code: "usage", Message: fmt.Sprintf("unknown command %q", args[0]), ExitCode: exitUsage,
+		}})
+	}
+	return exitUsage
 }
 
 func (a *App) usage() {
@@ -182,6 +178,8 @@ func (a *App) usage() {
 	}
 	fmt.Fprintln(a.Out, "\nRun `cargoforge <command> -h` for a command's flags.")
 	fmt.Fprintln(a.Out, "--no-progress hides the line that shows what a command is waiting for.")
+	fmt.Fprintln(a.Out, "--json prints one JSON document on stdout. Exit codes: 0 ok, 1 error, 2 usage, 3 auth,")
+	fmt.Fprintln(a.Out, "4 not found, 5 failed, 6 timed out waiting, 7 unavailable (retry), 130 cancelled.")
 	fmt.Fprintln(a.Out, "Docs: https://docs.cargoforge.dev/automate/cli/")
 }
 
@@ -196,6 +194,7 @@ func (a *App) flags(name, usage string) *flag.FlagSet {
 	fs.SetOutput(a.Err)
 	fs.BoolVar(&a.noProgress, "no-progress", a.noProgress, "don't show the progress line while waiting")
 	fs.Usage = func() {
+		a.badFlags = true // -h too, but that exits 0 before this counts
 		fmt.Fprintf(a.Err, "Usage: cargoforge %s\n", usage)
 		fs.PrintDefaults()
 	}
@@ -215,7 +214,7 @@ func (a *App) client() (*api.Client, error) {
 		}
 	}
 	if token == "" {
-		return nil, errors.New("not signed in: run `cargoforge login` (or set CARGOFORGE_TOKEN)")
+		return nil, authf("not signed in: run `cargoforge login` (or set CARGOFORGE_TOKEN)")
 	}
 	client := api.New(apiURL, token)
 	client.Working = func() func() { return a.waiting("Waiting for CargoForge") }
@@ -229,8 +228,19 @@ func projectFlag(fs *flag.FlagSet, usage string) *string {
 	return p
 }
 
+// printf writes a line for a person: to stdout, or to stderr with --json.
 func (a *App) printf(format string, args ...any) {
-	a.progress.print(func() { fmt.Fprintf(a.Out, format, args...) })
+	w := a.personOut()
+	a.progress.print(func() { fmt.Fprintf(w, format, args...) })
+}
+
+// personOut is where what's for a person goes: stderr with --json, which
+// keeps stdout for the JSON.
+func (a *App) personOut() io.Writer {
+	if a.json {
+		return a.Err
+	}
+	return a.Out
 }
 
 // confirm asks a yes/no question; yes by default. False when no one can answer.
@@ -238,19 +248,27 @@ func (a *App) confirm(question string) bool {
 	if !a.Interactive {
 		return false
 	}
-	fmt.Fprintf(a.Out, "%s [Y/n] ", question)
+	fmt.Fprintf(a.personOut(), "%s [Y/n] ", question)
 	answer, _ := a.in.ReadString('\n')
 	answer = strings.ToLower(strings.TrimSpace(answer))
 	return answer == "" || answer == "y" || answer == "yes"
 }
 
 func (a *App) readLine(prompt string) string {
-	fmt.Fprint(a.Out, prompt)
+	fmt.Fprint(a.personOut(), prompt)
 	line, _ := a.in.ReadString('\n')
 	return strings.TrimSpace(line)
 }
 
-func (a *App) versionCmd(_ context.Context, _ []string) error {
+func (a *App) versionCmd(_ context.Context, args []string) error {
+	fs := a.flags("version [--json]", "version")
+	a.jsonFlag(fs, "print the version, OS and architecture as JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if a.json {
+		return a.printJSON(map[string]string{"version": version.Version, "os": runtime.GOOS, "arch": runtime.GOARCH})
+	}
 	a.printf("cargoforge %s (%s/%s)\n", version.Version, runtime.GOOS, runtime.GOARCH)
 	return nil
 }

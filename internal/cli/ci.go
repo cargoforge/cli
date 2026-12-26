@@ -57,7 +57,7 @@ func (a *App) ci(ctx context.Context, args []string) error {
 	gitlab := fs.String("gitlab", "", "with add: the GitLab project's path, group/project")
 	ref := fs.String("ref", "", "with add: only this branch, or refs/tags/v* (default: any branch or tag)")
 	environment := fs.String("environment", "", "with add: only jobs in this deployment environment")
-	asJSON := fs.Bool("json", false, "print JSON")
+	asJSON := a.jsonFlag(fs, "print JSON")
 	if err := fs.Parse(interspersed(rest, map[string]bool{"project": true, "p": true, "github": true, "gitlab": true, "ref": true, "environment": true})); err != nil {
 		return err
 	}
@@ -132,6 +132,9 @@ func (a *App) ci(ctx context.Context, args []string) error {
 		}
 		if err := client.Do(ctx, http.MethodDelete, base+"/"+api.Escape(fs.Arg(0)), nil, nil, nil); err != nil {
 			return err
+		}
+		if a.json {
+			return a.printJSON(map[string]any{"removed": map[string]string{"id": fs.Arg(0)}})
 		}
 		a.printf("Removed. Keys that trust gave out stop working now.\n")
 		return nil

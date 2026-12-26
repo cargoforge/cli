@@ -227,17 +227,18 @@ func sandboxName(dir string) string {
 // extend ---------------------------------------------------------------------
 
 func (a *App) extend(ctx context.Context, args []string) error {
-	fs := a.flags("extend [--project NAME] DURATION", "extend [--project NAME] DURATION (like 30m)")
+	fs := a.flags("extend [--project NAME] [--json] DURATION", "extend [--project NAME] [--json] DURATION (like 30m)")
 	projectName := projectFlag(fs, "the sandbox's name or id (default: this folder's sandbox)")
-	if err := fs.Parse(args); err != nil {
+	a.jsonFlag(fs, "print the sandbox, with its new expires_at, as JSON")
+	if err := fs.Parse(interspersed(args, map[string]bool{"project": true, "p": true})); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("usage: cargoforge extend DURATION (like 30m): the sandbox is deleted that long from now")
+		return usagef("usage: cargoforge extend DURATION (like 30m): the sandbox is deleted that long from now")
 	}
 	ttl, err := parseTTL(fs.Arg(0))
 	if err != nil {
-		return err
+		return &codedError{code: exitUsage, err: err}
 	}
 	client, err := a.client()
 	if err != nil {
@@ -258,6 +259,9 @@ func (a *App) extend(ctx context.Context, args []string) error {
 		}
 		return ttlError(err)
 	}
+	if a.json {
+		return a.printJSON(map[string]any{"project": &extended})
+	}
 	if extended.ExpiresAt != nil {
 		a.printf("%s is deleted %s.\n", extended.Name, expiryText(*extended.ExpiresAt))
 	}
@@ -267,9 +271,10 @@ func (a *App) extend(ctx context.Context, args []string) error {
 // end ------------------------------------------------------------------------
 
 func (a *App) end(ctx context.Context, args []string) error {
-	fs := a.flags("end [--project NAME] [--yes]", "end")
+	fs := a.flags("end [--project NAME] [--yes] [--json]", "end")
 	projectName := projectFlag(fs, "the sandbox's name or id (default: this folder's sandbox)")
 	yes := fs.Bool("yes", false, "don't ask first")
+	a.jsonFlag(fs, "print the sandbox and whether it was already gone as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -290,12 +295,18 @@ func (a *App) end(ctx context.Context, args []string) error {
 	if err := client.Post(ctx, "/projects/"+api.Escape(project.ID)+"/end", nil, nil); err != nil {
 		if api.IsStatus(err, http.StatusNotFound) {
 			forgetSandbox(a.Dir, project.ID)
+			if a.json {
+				return a.printJSON(map[string]any{"project": project, "ended": true, "already_gone": true})
+			}
 			a.printf("%s is already gone.\n", project.Name)
 			return nil
 		}
 		return err
 	}
 	forgetSandbox(a.Dir, project.ID)
+	if a.json {
+		return a.printJSON(map[string]any{"project": project, "ended": true, "already_gone": false})
+	}
 	a.printf("Ended %s. It's being deleted.\n", project.Name)
 	return nil
 }

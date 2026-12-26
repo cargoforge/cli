@@ -16,20 +16,29 @@ import (
 
 func (a *App) keep(ctx context.Context, args []string) error {
 	return a.projectAction(ctx, args, "keep", "keep", func(p *api.Project) {
+		if a.json {
+			_ = a.printJSON(map[string]any{"action": "keep", "project": p})
+			return
+		}
 		a.printf("Kept %s: it won't be archived.\n", p.Name)
 	})
 }
 
 func (a *App) restore(ctx context.Context, args []string) error {
 	return a.projectAction(ctx, args, "restore", "unpark", func(p *api.Project) {
+		if a.json {
+			_ = a.printJSON(map[string]any{"action": "restore", "project": p})
+			return
+		}
 		a.printf("Restoring %s from its backup. It's back in a few minutes; see `cargoforge status`.\n", p.Name)
 	})
 }
 
 // projectAction runs `cargoforge <name>`: a POST to the project's <action>.
 func (a *App) projectAction(ctx context.Context, args []string, name, action string, done func(*api.Project)) error {
-	fs := a.flags(name+" [--project NAME]", name)
+	fs := a.flags(name+" [--project NAME] [--json]", name)
 	projectName := projectFlag(fs, "project name or id")
+	a.jsonFlag(fs, "print the project as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

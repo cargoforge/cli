@@ -77,7 +77,7 @@ func (a *App) timeline(ctx context.Context, args []string) error {
 	attempt := fs.Int("attempt", 0, "an earlier try of a job that was tried again")
 	runs := fs.Bool("runs", false, "list the latest builds and deploys instead")
 	layers := fs.Bool("layers", false, "show each build's Dockerfile steps and their cache hits")
-	asJSON := fs.Bool("json", false, "print it as JSON")
+	asJSON := a.jsonFlag(fs, "print it as JSON")
 	if err := fs.Parse(interspersed(args, map[string]bool{"project": true, "p": true, "attempt": true})); err != nil {
 		return err
 	}

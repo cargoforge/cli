@@ -78,7 +78,7 @@ func (a *App) environment(ctx context.Context, args []string) error {
 	ready := fs.Bool("ready", false, "with pr: open it ready for review, not as a draft")
 	method := fs.String("method", "squash", "with merge: squash, merge or rebase")
 	deleteBranch := fs.Bool("delete-branch", false, "with end: delete the branch too (closes an open pull request)")
-	asJSON := fs.Bool("json", false, "print the result as JSON")
+	asJSON := a.jsonFlag(fs, "print the result as JSON")
 	if err := fs.Parse(interspersed(args[1:], map[string]bool{
 		"project": true, "p": true, "name": true, "ttl": true, "m": true, "rm": true,
 		"title": true, "body": true, "method": true,

@@ -35,7 +35,7 @@ func (a *App) lockedPage(ctx context.Context, args []string) error {
 	sub := args[0]
 	fs := a.flags(usage, "locked-page")
 	projectName := projectFlag(fs, "project name or id")
-	asJSON := fs.Bool("json", false, "print the page's settings as JSON")
+	asJSON := a.jsonFlag(fs, "print the page's settings as JSON")
 	title := fs.String("title", "", "with set: the page's heading (up to 80 characters)")
 	message := fs.String("message", "", "with set: the text under it (up to 1000 characters)")
 	messageFile := fs.String("message-file", "", "with set: read the message from this file")

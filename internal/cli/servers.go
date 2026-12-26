@@ -88,7 +88,7 @@ func (s server) failoverText() string {
 
 func (a *App) servers(ctx context.Context, args []string) error {
 	fs := a.flags("servers [--json]", "servers")
-	asJSON := fs.Bool("json", false, "print them as JSON")
+	asJSON := a.jsonFlag(fs, "print them as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

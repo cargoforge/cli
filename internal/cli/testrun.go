@@ -63,7 +63,7 @@ func (a *App) testRun(ctx context.Context, args []string) error {
 	junit := fs.String("junit", "", "where the command writes a JUnit XML report, inside that container")
 	timeout := fs.Duration("timeout", testDefaultTimeout, "stop the command after this long (30m at most)")
 	keep := fs.Duration("keep", 0, "keep the copy this long after the run, to look around in (1h at most)")
-	asJSON := fs.Bool("json", false, "print the finished run as JSON")
+	asJSON := a.jsonFlag(fs, "print the finished run as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -160,24 +160,32 @@ func (a *App) testRun(ctx context.Context, args []string) error {
 		}
 		run = next
 	}
-	if *asJSON {
-		if err := a.printJSON(run); err != nil {
-			return err
-		}
-	} else {
-		a.printTestRun(run)
-	}
+	err = nil
 	switch {
 	case run.State == "passed":
-		return nil
 	case run.ExitCode != nil && *run.ExitCode != 0:
-		return &exitCodeError{code: *run.ExitCode}
+		err = &exitCodeError{code: *run.ExitCode, kind: "command_failed"}
+	default:
+		msg := "the test run ended: " + run.State
+		if run.Error != nil && *run.Error != "" {
+			msg = *run.Error
+		}
+		err = &exitCodeError{code: 1, msg: msg}
 	}
-	msg := "the test run ended: " + run.State
-	if run.Error != nil && *run.Error != "" {
-		msg = *run.Error
+	if *asJSON {
+		if err != nil {
+			if exit, ok := err.(*exitCodeError); ok && exit.msg == "" {
+				exit.msg = fmt.Sprintf("the test command exited with code %d", exit.code)
+			}
+		}
+		out := struct {
+			testRun
+			Error *jsonError `json:"cli_error,omitempty"`
+		}{testRun: run}
+		return a.printResult(&out, err, func(e *jsonError) { out.Error = e })
 	}
-	return &exitCodeError{code: 1, msg: msg}
+	a.printTestRun(run)
+	return err
 }
 
 func (a *App) printTestRun(run testRun) {

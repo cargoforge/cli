@@ -57,7 +57,7 @@ func (a *App) snapshot(ctx context.Context, args []string) error {
 	count := fs.Int("count", 1, "with fork: how many sandboxes (up to 5)")
 	ttlFlag := fs.String("ttl", "1h", "with fork: each sandbox deletes itself this long from now (1m to 1h)")
 	prefix := fs.String("prefix", "", "with fork: name them PREFIX-1, PREFIX-2, ... (default: the project's name)")
-	asJSON := fs.Bool("json", false, "print the result as JSON")
+	asJSON := a.jsonFlag(fs, "print the result as JSON")
 	if err := fs.Parse(interspersed(args[1:], map[string]bool{
 		"project": true, "p": true, "name": true, "count": true, "ttl": true, "prefix": true,
 	})); err != nil {
@@ -192,6 +192,9 @@ func (a *App) snapshot(ctx context.Context, args []string) error {
 		}
 		if err := client.Do(ctx, http.MethodDelete, base+"/"+api.Escape(found.ID), nil, nil, nil); err != nil {
 			return err
+		}
+		if a.json {
+			return a.printJSON(map[string]any{"removed": found})
 		}
 		a.printf("Deleted snapshot %s. Sandboxes forked from it keep running until they expire.\n", shortID(found.ID))
 		return nil

@@ -237,7 +237,7 @@ func TestSignedOutCommandsSaySo(t *testing.T) {
 	t.Setenv("CARGOFORGE_CONFIG_DIR", t.TempDir())
 	t.Setenv("CARGOFORGE_TOKEN", "")
 	r := testApp(t, t.TempDir(), "", "status")
-	if r.code != 1 || !strings.Contains(r.err.String(), "cargoforge login") {
+	if r.code != exitAuth || !strings.Contains(r.err.String(), "cargoforge login") {
 		t.Errorf("exit %d, err %q", r.code, r.err.String())
 	}
 }
@@ -356,7 +356,7 @@ func TestUpReportsAFailedDeployment(t *testing.T) {
 
 	r := testApp(t, dir, "", "up")
 
-	if r.code != 1 || !strings.Contains(r.err.String(), "exited with code 1") {
+	if r.code != exitFailed || !strings.Contains(r.err.String(), "exited with code 1") {
 		t.Errorf("exit %d, err %q", r.code, r.err.String())
 	}
 }

@@ -70,7 +70,7 @@ func TestRunDetachAndTheFlagOff(t *testing.T) {
 	if r.code != 1 || !strings.Contains(r.err.String(), "still rolling out") || f.called("POST /projects/"+projectID+"/runs") {
 		t.Errorf("flag off: exit %d, err %q", r.code, r.err.String())
 	}
-	if r = testApp(t, dir, "", "run", "--timeout", "2s", "web", "true"); r.code != 1 || !strings.Contains(r.err.String(), "10s to 1h") {
+	if r = testApp(t, dir, "", "run", "--timeout", "2s", "web", "true"); r.code != exitUsage || !strings.Contains(r.err.String(), "10s to 1h") {
 		t.Errorf("short timeout: exit %d, err %q", r.code, r.err.String())
 	}
 }

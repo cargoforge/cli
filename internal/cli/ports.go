@@ -31,7 +31,7 @@ type publishedPort struct {
 func (a *App) ports(ctx context.Context, args []string) error {
 	fs := a.flags("ports [--project NAME] [--json]", "ports")
 	projectName := projectFlag(fs, "project name or id")
-	asJSON := fs.Bool("json", false, "print it as JSON")
+	asJSON := a.jsonFlag(fs, "print it as JSON")
 	if err := fs.Parse(interspersed(args, map[string]bool{"project": true, "p": true})); err != nil {
 		return err
 	}

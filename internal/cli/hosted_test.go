@@ -73,6 +73,70 @@ func TestValidateFailsOnErrors(t *testing.T) {
 	}
 }
 
+func TestValidatePrintsEveryProblemWithItsPath(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	writeFile(t, dir, "compose.yaml", webCompose)
+	f.project()
+	f.json("POST /projects/"+projectID+"/deployments/validate", 200, map[string]any{
+		"valid":  false,
+		"errors": []string{"Service 'web' has an invalid 'ports'.", "Service 'db': image 'postgress:16' can't be pulled"},
+		"problems": []map[string]any{
+			{"path": "services.web.ports", "code": "invalid_value", "message": "Service 'web' has an invalid 'ports'."},
+			{"path": "services.db.image", "code": "image_not_found", "message": "Service 'db': image 'postgress:16' can't be pulled"},
+			{"path": nil, "code": "container_quota", "message": "Too many containers."},
+		},
+	})
+
+	r := testApp(t, dir, "", "validate")
+	out := r.out.String()
+	for _, want := range []string{
+		"Error at services.web.ports (invalid_value): Service 'web' has an invalid 'ports'.",
+		"Error at services.db.image (image_not_found):",
+		"Error (container_quota): Too many containers.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in %q", want, out)
+		}
+	}
+	if strings.Count(out, "Error") != 3 || r.code != 1 {
+		t.Errorf("exit %d, out %q", r.code, out)
+	}
+
+	r = testApp(t, dir, "", "validate", "--json")
+	var got struct {
+		Problems []map[string]any `json:"problems"`
+	}
+	if json.Unmarshal(r.out.Bytes(), &got) != nil || len(got.Problems) != 3 || got.Problems[1]["code"] != "image_not_found" {
+		t.Errorf("--json kept %q", r.out.String())
+	}
+}
+
+func TestValidatePrintsTheEstimate(t *testing.T) {
+	f := newFakeAPI(t)
+	signedIn(t, f)
+	dir := t.TempDir()
+	linked(t, dir)
+	writeFile(t, dir, "compose.yaml", webCompose)
+	f.project()
+	f.json("POST /projects/"+projectID+"/deployments/validate", 200, map[string]any{
+		"valid": true, "errors": []string{}, "notices": []string{}, "problems": []any{},
+		"estimate": map[string]any{
+			"currency": "USD", "cpu_cores": 0.5, "memory_mb": 512, "storage_gb": 0.125,
+			"per_hour_cents": 0.3409, "per_month_cents": 249,
+			"per_month_breakdown_cents": map[string]any{"cpu": 100, "memory": 149, "storage": 1},
+			"note":                      "At list prices, awake all month.",
+		},
+	})
+
+	r := testApp(t, dir, "", "validate")
+	if want := "Costs about $2.49 a month awake all month ($0.0034 an hour). At list prices"; r.code != 0 || !strings.Contains(r.out.String(), want) {
+		t.Errorf("exit %d, out %q", r.code, r.out.String())
+	}
+}
+
 // --- deployments and rollback -------------------------------------------------
 
 func (f *fakeAPI) history() {
@@ -153,7 +217,7 @@ func TestRollbackToAGivenVersion(t *testing.T) {
 	if r := testApp(t, dir, "", "rollback", "5"); r.code != 1 || !strings.Contains(r.err.String(), "current version already") {
 		t.Errorf("current: exit %d, err %q", r.code, r.err.String())
 	}
-	if r := testApp(t, dir, "", "rollback", "9"); r.code != 1 || !strings.Contains(r.err.String(), "no version 9") {
+	if r := testApp(t, dir, "", "rollback", "9"); r.code != exitNotFound || !strings.Contains(r.err.String(), "no version 9") {
 		t.Errorf("missing: exit %d, err %q", r.code, r.err.String())
 	}
 }

@@ -20,7 +20,7 @@ import (
 func (a *App) status(ctx context.Context, args []string) error {
 	fs := a.flags("status [--project NAME] [--json]", "status")
 	projectName := projectFlag(fs, "project name or id")
-	asJSON := fs.Bool("json", false, "print the project, its current deployment and its addresses as JSON")
+	asJSON := a.jsonFlag(fs, "print the project, its current deployment and its addresses as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -71,9 +71,10 @@ func (a *App) status(ctx context.Context, args []string) error {
 // open -----------------------------------------------------------------------
 
 func (a *App) open(ctx context.Context, args []string) error {
-	fs := a.flags("open [service] [--project NAME]", "open")
+	fs := a.flags("open [service] [--project NAME] [--json]", "open")
 	projectName := projectFlag(fs, "project name or id")
-	if err := fs.Parse(args); err != nil {
+	a.jsonFlag(fs, "print the service's address as JSON instead of opening it")
+	if err := fs.Parse(interspersed(args, map[string]bool{"project": true, "p": true})); err != nil {
 		return err
 	}
 	client, err := a.client()
@@ -96,12 +97,15 @@ func (a *App) open(ctx context.Context, args []string) error {
 	service, err := pickService(dedupe(names), fs.Arg(0))
 	if err != nil {
 		if len(web) == 0 {
-			return errors.New("nothing to open: no service publishes a port")
+			return notFoundf("nothing to open: no service publishes a port")
 		}
 		return err
 	}
 	for _, e := range web {
 		if e.ServiceName == service {
+			if a.json {
+				return a.printJSON(map[string]any{"project": project, "service": service, "url": e.URL()})
+			}
 			a.printf("%s\n", e.URL())
 			_ = a.OpenBrowser(e.URL())
 			return nil
@@ -126,8 +130,9 @@ func dedupe(names []string) []string {
 
 func lifecycle(action string) func(*App, context.Context, []string) error {
 	return func(a *App, ctx context.Context, args []string) error {
-		fs := a.flags(action+" [--project NAME]", action)
+		fs := a.flags(action+" [--project NAME] [--json]", action)
 		projectName := projectFlag(fs, "project name or id")
+		a.jsonFlag(fs, "print the project and the deployment it acted on as JSON")
 		if err := fs.Parse(args); err != nil {
 			return err
 		}
@@ -148,6 +153,9 @@ func lifecycle(action string) func(*App, context.Context, []string) error {
 			return err
 		}
 		past := map[string]string{"restart": "Restarting", "stop": "Stopping", "start": "Starting"}[action]
+		if a.json {
+			return a.printJSON(map[string]any{"action": action, "project": project, "deployment": d})
+		}
 		a.printf("%s %s (version %d).\n", past, project.Name, d.Version)
 		return nil
 	}
@@ -156,10 +164,11 @@ func lifecycle(action string) func(*App, context.Context, []string) error {
 // logs -----------------------------------------------------------------------
 
 func (a *App) logs(ctx context.Context, args []string) error {
-	fs := a.flags("logs [service] [-f] [--tail N] [--project NAME]", "logs")
+	fs := a.flags("logs [service] [-f] [--tail N] [--project NAME] [--json]", "logs")
 	follow := fs.Bool("f", false, "follow: keep showing new lines")
 	tail := fs.Int("tail", 0, "only the last N lines of each service")
 	projectName := projectFlag(fs, "project name or id")
+	a.jsonFlag(fs, "print {service: text} as JSON; with -f, one JSON object per line as it comes")
 	if err := fs.Parse(interspersed(args, map[string]bool{"tail": true, "project": true, "p": true})); err != nil {
 		return err
 	}
@@ -232,9 +241,16 @@ func (a *App) fetchLogs(ctx context.Context, client *api.Client, project *api.Pr
 	names := sortedKeys(job.Logs)
 	if service != "" {
 		if _, ok := job.Logs[service]; !ok {
-			return fmt.Errorf("no service %q; the services are: %s", service, strings.Join(names, ", "))
+			return notFoundf("no service %q; the services are: %s", service, strings.Join(names, ", "))
 		}
 		names = []string{service}
+	}
+	if a.json {
+		logs := map[string]string{}
+		for _, name := range names {
+			logs[name] = lastLines(job.Logs[name], tail)
+		}
+		return a.printJSON(map[string]any{"project": project, "deployment": d, "logs": logs})
 	}
 	for _, name := range names {
 		if len(names) > 1 {
@@ -278,7 +294,11 @@ func (a *App) followLogs(ctx context.Context, client *api.Client, project *api.P
 					Text string `json:"text"`
 				}
 				if json.Unmarshal([]byte(ev.Data), &payload) == nil {
-					fmt.Fprint(a.Out, payload.Text)
+					if a.json {
+						a.printLine(map[string]string{"service": service, "text": payload.Text})
+					} else {
+						fmt.Fprint(a.Out, payload.Text)
+					}
 				}
 				if id, err := strconv.Atoi(ev.ID); err == nil {
 					after = id
@@ -301,6 +321,10 @@ func (a *App) followLogs(ctx context.Context, client *api.Client, project *api.P
 		case endReason == "reconnect", endReason == "" && (readErr == nil || errors.Is(readErr, io.ErrUnexpectedEOF)):
 			continue // the server ends a view after a while; pick up where it left off
 		case endReason != "":
+			if a.json {
+				a.printLine(map[string]string{"service": service, "end": endReason})
+				return nil
+			}
 			fmt.Fprintf(a.Err, "[%s]\n", endReason)
 			return nil
 		default:
@@ -318,8 +342,8 @@ func (a *App) env(ctx context.Context, args []string) error {
 	}
 	fs := a.flags(usage, "env")
 	projectName := projectFlag(fs, "project name or id")
-	asJSON := fs.Bool("json", false, "with ls: print the names as JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	asJSON := a.jsonFlag(fs, "print the result as JSON (names only: values are write-only)")
+	if err := fs.Parse(interspersed(args[1:], map[string]bool{"project": true, "p": true})); err != nil {
 		return err
 	}
 	client, err := a.client()
@@ -356,6 +380,7 @@ func (a *App) env(ctx context.Context, args []string) error {
 		if fs.NArg() == 0 {
 			return errors.New("usage: cargoforge " + usage)
 		}
+		var set []string
 		for _, arg := range fs.Args() {
 			key, value, hasValue := strings.Cut(arg, "=")
 			if !hasValue {
@@ -372,18 +397,27 @@ func (a *App) env(ctx context.Context, args []string) error {
 				return fmt.Errorf("%s: %w", key, err)
 			}
 			a.printf("Set %s.\n", key)
+			set = append(set, key)
 		}
 		a.printf("It takes effect on the next deploy: `cargoforge up` (or `cargoforge restart`).\n")
+		if *asJSON {
+			return a.printJSON(map[string]any{"project": project, "set": set})
+		}
 		return nil
 	case "unset", "rm":
 		if fs.NArg() == 0 {
 			return errors.New("usage: cargoforge " + usage)
 		}
+		var unset []string
 		for _, key := range fs.Args() {
 			if err := client.Do(ctx, http.MethodDelete, base+"/"+api.Escape(key), nil, nil, nil); err != nil {
 				return fmt.Errorf("%s: %w", key, err)
 			}
 			a.printf("Unset %s.\n", key)
+			unset = append(unset, key)
+		}
+		if *asJSON {
+			return a.printJSON(map[string]any{"project": project, "unset": unset})
 		}
 		return nil
 	}
@@ -401,7 +435,7 @@ func (a *App) cron(ctx context.Context, args []string) error {
 	}
 	fs := a.flags(usage, "cron")
 	spec := cronSpecFlags(fs)
-	asJSON := fs.Bool("json", false, "with ls, show, create or set: print the result as JSON")
+	asJSON := a.jsonFlag(fs, "with ls, show, create or set: print the result as JSON")
 	if err := fs.Parse(interspersed(args[1:], cronValueFlags)); err != nil {
 		return err
 	}

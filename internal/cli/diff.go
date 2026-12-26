@@ -56,7 +56,7 @@ func (a *App) diff(ctx context.Context, args []string) error {
 	fs := a.flags("diff [VERSION] [--against VERSION] [--project NAME] [--json]", "diff")
 	projectName := projectFlag(fs, "project name or id")
 	against := fs.String("against", "", "the version to compare with (default: the one before)")
-	asJSON := fs.Bool("json", false, "print it as JSON")
+	asJSON := a.jsonFlag(fs, "print it as JSON")
 	if err := fs.Parse(interspersed(args, map[string]bool{"project": true, "p": true, "against": true})); err != nil {
 		return err
 	}
@@ -187,7 +187,7 @@ func (a *App) plan(ctx context.Context, args []string) error {
 	fs := a.flags("plan [-f compose.yml] [--project NAME] [--json]", "plan")
 	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
 	projectName := projectFlag(fs, "project name or id (default: the one this folder is linked to)")
-	asJSON := fs.Bool("json", false, "print the plan as JSON")
+	asJSON := a.jsonFlag(fs, "print the plan as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -224,13 +224,16 @@ func (a *App) plan(ctx context.Context, args []string) error {
 	}
 	name := parsed.Path[len(parsed.Dir())+1:]
 	if *asJSON {
-		if err := a.printJSON(check); err != nil {
-			return err
-		}
+		var invalid error
 		if !check.Valid {
-			return &exitCodeError{code: 1}
+			invalid = &exitCodeError{code: exitError, kind: "invalid",
+				msg: "the compose file wouldn't deploy: " + strings.Join(check.Errors, "; ")}
 		}
-		return nil
+		out := struct {
+			planResponse
+			Error *jsonError `json:"cli_error,omitempty"`
+		}{planResponse: check}
+		return a.printResult(&out, invalid, func(e *jsonError) { out.Error = e })
 	}
 	for _, e := range check.Errors {
 		a.printf("Error: %s\n", e)

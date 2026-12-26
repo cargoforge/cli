@@ -113,7 +113,8 @@ func (a *App) logout(ctx context.Context, args []string) error {
 }
 
 func (a *App) whoami(ctx context.Context, args []string) error {
-	fs := a.flags("whoami", "whoami")
+	fs := a.flags("whoami [--json]", "whoami")
+	a.jsonFlag(fs, "print the account, the API and how this machine is signed in as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -124,6 +125,16 @@ func (a *App) whoami(ctx context.Context, args []string) error {
 	var me api.User
 	if err := client.Get(ctx, "/auth/me", &me); err != nil {
 		return err
+	}
+	if a.json {
+		out := map[string]any{"email": me.Email, "api_url": client.BaseURL,
+			"using_token_env": os.Getenv("CARGOFORGE_TOKEN") != "", "expires_at": nil}
+		if os.Getenv("CARGOFORGE_TOKEN") == "" {
+			if creds, _ := config.Load(); creds.ExpiresAt != nil {
+				out["expires_at"] = creds.ExpiresAt
+			}
+		}
+		return a.printJSON(out)
 	}
 	a.printf("%s on %s\n", me.Email, client.BaseURL)
 	if os.Getenv("CARGOFORGE_TOKEN") != "" {
@@ -138,7 +149,7 @@ func (a *App) whoami(ctx context.Context, args []string) error {
 
 func (a *App) projects(ctx context.Context, args []string) error {
 	fs := a.flags("projects [NAME] [--json]", "projects [NAME] [--json]")
-	asJSON := fs.Bool("json", false, "print them as JSON")
+	asJSON := a.jsonFlag(fs, "print them as JSON")
 	if err := fs.Parse(interspersed(args, nil)); err != nil {
 		return err
 	}
@@ -187,10 +198,11 @@ func (a *App) projects(ctx context.Context, args []string) error {
 }
 
 func (a *App) link(ctx context.Context, args []string) error {
-	fs := a.flags("link [project name or id] [--create] [--region ID] [--stateless]", "link")
+	fs := a.flags("link [project name or id] [--create] [--region ID] [--stateless] [--json]", "link")
 	create := fs.Bool("create", false, "create the project if there's none by that name")
 	region := fs.String("region", "", "when this creates the project: the region to run in (see `cargoforge regions`)")
 	stateless := fs.Bool("stateless", false, "when this creates the project: make it stateless (no volumes, nothing kept, free while asleep)")
+	a.jsonFlag(fs, "print the linked project, and whether this created it, as JSON")
 	if err := fs.Parse(interspersed(args, map[string]bool{"region": true})); err != nil {
 		return err
 	}
@@ -218,12 +230,14 @@ func (a *App) link(ctx context.Context, args []string) error {
 		a.printf("This folder runs on this machine with `cargoforge dev`, and there's no project %q on CargoForge.\n", name)
 		a.printf("To get back to the local app: `cargoforge dev attach` (or `cargoforge dev logs -f`, `dev ps`, `dev stats`).\n")
 		a.printf("To deploy it to CargoForge: `cargoforge link --create` makes the project, or `cargoforge up` makes it and deploys.\n")
-		return &exitCodeError{code: 1}
+		return &exitCodeError{code: exitNotFound, msg: jsonOnly(a.json, fmt.Sprintf("no project %q on CargoForge (this folder runs locally with `cargoforge dev`)", name))}
 	}
+	created := false
 	if project == nil {
 		if !*create && !a.confirm(fmt.Sprintf("There's no project %q. Create it?", name)) {
-			return fmt.Errorf("no project %q (use --create to make it)", name)
+			return notFoundf("no project %q (use --create to make it)", name)
 		}
+		created = true
 		project, err = createProject(ctx, client, name, *region, *stateless)
 		if err != nil {
 			return err
@@ -236,5 +250,8 @@ func (a *App) link(ctx context.Context, args []string) error {
 		return err
 	}
 	a.printf("Linked this folder to %s.\n", project.Name)
+	if a.json {
+		return a.printJSON(map[string]any{"project": project, "created": created})
+	}
 	return nil
 }

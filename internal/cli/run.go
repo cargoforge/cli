@@ -31,12 +31,13 @@ type oneOffRun struct {
 }
 
 func (a *App) runOneOff(ctx context.Context, args []string) error {
-	usage := "run [--project NAME] [--timeout 10m] [--detach] SERVICE [COMMAND...]"
+	usage := "run [--project NAME] [--timeout 10m] [--detach] [--json] SERVICE [COMMAND...]"
 	fs := a.flags(usage, "run")
 	projectName := projectFlag(fs, "project name or id")
 	timeout := fs.Duration("timeout", 0, "stop the command after this long (10s to 1h; default 10m)")
 	detach := fs.Bool("detach", false, "start it and print its id without waiting")
 	fs.BoolVar(detach, "d", false, "same as --detach")
+	a.jsonFlag(fs, "print the run, with its output and exit code, as JSON")
 	// Flags go before SERVICE, so the command's own flags (rake -T) are its.
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -46,14 +47,14 @@ func (a *App) runOneOff(ctx context.Context, args []string) error {
 		rest = rest[1:]
 	}
 	if len(rest) == 0 {
-		return errors.New("usage: cargoforge " + usage)
+		return usagef("usage: cargoforge %s", usage)
 	}
 	service, command := rest[0], rest[1:]
 	if len(command) > 0 && command[0] == "--" {
 		command = command[1:]
 	}
 	if *timeout != 0 && (*timeout < 10*time.Second || *timeout > time.Hour) {
-		return errors.New("--timeout must be from 10s to 1h")
+		return usagef("--timeout must be from 10s to 1h")
 	}
 	client, err := a.client()
 	if err != nil {
@@ -80,6 +81,9 @@ func (a *App) runOneOff(ctx context.Context, args []string) error {
 	}
 	if *detach {
 		a.printf("Started %s (run %s). Follow it with `cargoforge runs show %s`.\n", service, run.ID, run.ID)
+		if a.json {
+			return a.printJSON(&run)
+		}
 		return nil
 	}
 	done := a.waiting("Running " + service)
@@ -101,6 +105,26 @@ func (a *App) runOneOff(ctx context.Context, args []string) error {
 
 // showOneOff prints a finished run's output and ends with its exit code.
 func (a *App) showOneOff(run *oneOffRun) error {
+	if a.json {
+		var failed error
+		switch {
+		case run.Status == "succeeded":
+		case run.ExitCode != nil && *run.ExitCode != 0:
+			failed = &exitCodeError{code: *run.ExitCode, kind: "command_failed",
+				msg: fmt.Sprintf("the command exited with code %d", *run.ExitCode)}
+		default:
+			msg := "the run didn't finish: " + strings.ReplaceAll(run.Status, "_", " ")
+			if run.Error != nil && *run.Error != "" {
+				msg = *run.Error
+			}
+			failed = &exitCodeError{code: 1, msg: msg}
+		}
+		out := struct {
+			*oneOffRun
+			Error *jsonError `json:"cli_error,omitempty"`
+		}{oneOffRun: run}
+		return a.printResult(&out, failed, func(e *jsonError) { out.Error = e })
+	}
 	if run.Logs != nil && *run.Logs != "" {
 		fmt.Fprint(a.Out, *run.Logs)
 		if !strings.HasSuffix(*run.Logs, "\n") {
@@ -111,7 +135,7 @@ func (a *App) showOneOff(run *oneOffRun) error {
 		return nil
 	}
 	if run.ExitCode != nil && *run.ExitCode != 0 {
-		return &exitCodeError{code: *run.ExitCode}
+		return &exitCodeError{code: *run.ExitCode, kind: "command_failed"}
 	}
 	msg := "the run didn't finish: " + strings.ReplaceAll(run.Status, "_", " ")
 	if run.Error != nil && *run.Error != "" {
@@ -127,7 +151,7 @@ func (a *App) runs(ctx context.Context, args []string) error {
 	}
 	fs := a.flags(usage, "runs")
 	projectName := projectFlag(fs, "project name or id")
-	asJSON := fs.Bool("json", false, "print the runs as JSON")
+	asJSON := a.jsonFlag(fs, "print the runs as JSON")
 	if err := fs.Parse(interspersed(args[1:], map[string]bool{"project": true, "p": true})); err != nil {
 		return err
 	}

@@ -42,8 +42,9 @@ func releaseURLs() (latest, download string) {
 }
 
 func (a *App) update(ctx context.Context, args []string) error {
-	fs := a.flags("update [--check]", "update")
+	fs := a.flags("update [--check] [--json]", "update")
 	check := fs.Bool("check", false, "only say whether there's a newer version")
+	a.jsonFlag(fs, "print the current and newest versions, and whether it updated, as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -53,12 +54,26 @@ func (a *App) update(ctx context.Context, args []string) error {
 		return err
 	}
 	current := version.Version
+	latest := strings.TrimPrefix(tag, "v")
+	result := func(updated bool, path string) error {
+		out := map[string]any{"current": current, "latest": latest, "update_available": newer(tag, current) && !updated, "updated": updated}
+		if path != "" {
+			out["path"] = path
+		}
+		return a.printJSON(out)
+	}
 	if !newer(tag, current) {
+		if a.json {
+			return result(false, "")
+		}
 		a.printf("cargoforge %s is the newest version.\n", current)
 		return nil
 	}
 	if *check {
-		a.printf("cargoforge %s is out (this is %s). Run `cargoforge update`.\n", strings.TrimPrefix(tag, "v"), current)
+		if a.json {
+			return result(false, "")
+		}
+		a.printf("cargoforge %s is out (this is %s). Run `cargoforge update`.\n", latest, current)
 		return nil
 	}
 	exe, err := os.Executable()
@@ -116,7 +131,10 @@ func (a *App) update(ctx context.Context, args []string) error {
 	if err := replaceExecutable(exe, bin); err != nil {
 		return fmt.Errorf("couldn't replace %s: %w (download it again with the install script instead)", exe, err)
 	}
-	a.printf("Updated %s from %s to %s.\n", exe, current, strings.TrimPrefix(tag, "v"))
+	a.printf("Updated %s from %s to %s.\n", exe, current, latest)
+	if a.json {
+		return result(true, exe)
+	}
 	return nil
 }
 

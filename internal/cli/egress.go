@@ -50,7 +50,7 @@ func (a *App) egress(ctx context.Context, args []string) error {
 	}
 	fs := a.flags(usage, "egress")
 	projectName := projectFlag(fs, "project name or id")
-	asJSON := fs.Bool("json", false, "print the result as JSON")
+	asJSON := a.jsonFlag(fs, "print the result as JSON")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}

@@ -85,10 +85,10 @@ func TestRedeployRefusesBadArgumentsBeforeDeploying(t *testing.T) {
 	f.project()
 	f.redeployPlan("compose")
 
-	if r := testApp(t, dir, "", "redeploy", "web"); r.code != 1 || !strings.Contains(r.err.String(), "isn't SERVICE=IMAGE") {
+	if r := testApp(t, dir, "", "redeploy", "web"); r.code != exitUsage || !strings.Contains(r.err.String(), "isn't SERVICE=IMAGE") {
 		t.Errorf("bare service: exit %d, err %q", r.code, r.err.String())
 	}
-	if r := testApp(t, dir, "", "redeploy", "cache=redis:7"); r.code != 1 || !strings.Contains(r.err.String(), `no service named "cache" (it has: db, web)`) {
+	if r := testApp(t, dir, "", "redeploy", "cache=redis:7"); r.code != exitNotFound || !strings.Contains(r.err.String(), `no service named "cache" (it has: db, web)`) {
 		t.Errorf("unknown service: exit %d, err %q", r.code, r.err.String())
 	}
 	if f.called("POST /projects/" + projectID + "/deployments/redeploy") {

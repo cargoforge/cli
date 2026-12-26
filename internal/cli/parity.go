@@ -313,7 +313,7 @@ func (a *App) backups(ctx context.Context, args []string) error {
 	}
 	fs := a.flags(usage, "backups")
 	projectName := projectFlag(fs, "project name or id")
-	asJSON := fs.Bool("json", false, "print the result as JSON")
+	asJSON := a.jsonFlag(fs, "print the result as JSON")
 	detach := fs.Bool("detach", false, "with create: don't wait for the backup to finish")
 	wait := fs.Bool("wait", false, "with show: wait for the backup to finish")
 	output := fs.String("o", "", "with download: the file to write (default: cargoforge-PROJECT-ID.tar)")

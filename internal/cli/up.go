@@ -20,7 +20,7 @@ import (
 
 // How long `up` waits for a deployment to settle before giving up waiting
 // (the deployment carries on; `cargoforge status` shows it).
-const upWaitLimit = 20 * time.Minute
+var upWaitLimit = 20 * time.Minute
 
 func newKey(prefix string) string {
 	b := make([]byte, 12)
@@ -29,7 +29,7 @@ func newKey(prefix string) string {
 }
 
 func (a *App) up(ctx context.Context, args []string) error {
-	fs := a.flags("up [-f compose.yml] [--project NAME] [--region ID] [--stateless] [--ttl 30m] [--detach] [--yes]", "up")
+	fs := a.flags("up [-f compose.yml] [--project NAME] [--region ID] [--stateless] [--ttl 30m] [--detach] [--yes] [--json]", "up")
 	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
 	projectName := projectFlag(fs, "project name or id (default: the one this folder is linked to)")
 	detach := fs.Bool("detach", false, "don't wait for the deployment to finish")
@@ -37,6 +37,7 @@ func (a *App) up(ctx context.Context, args []string) error {
 	region := fs.String("region", "", "when this creates the project: the region to run in (see `cargoforge regions`)")
 	stateless := fs.Bool("stateless", false, "when this creates the project: make it stateless (no volumes, nothing kept, free while asleep)")
 	ttlFlag := fs.String("ttl", "", "deploy to a sandbox that deletes itself this long from now, like 30m (up to 1h); again extends it")
+	a.jsonFlag(fs, "print the project, the deployment and its addresses as JSON (progress goes to stderr)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -92,6 +93,9 @@ func (a *App) up(ctx context.Context, args []string) error {
 		}
 	}
 	a.printf("Deploying %s (version %d).\n", project.Name, deployment.Version)
+	if a.json {
+		return a.deployJSON(ctx, client, project, deployment, *detach, &deployResult{})
+	}
 	if *detach {
 		a.printf("Follow it with `cargoforge status` or `cargoforge logs -f`.\n")
 		a.sandboxHint(project)
@@ -190,10 +194,12 @@ func (a *App) deployImages(ctx context.Context, client *api.Client, project *api
 	}
 	for _, notice := range check.Notices {
 		a.printf("Note: %s\n", notice)
+		a.notices = append(a.notices, notice)
 	}
 	if check.Changes != nil {
 		for _, warning := range check.Changes.VolumeWarnings {
 			a.printf("Warning: %s\n", warning)
+			a.notices = append(a.notices, "Warning: "+warning)
 		}
 	}
 	if !check.Valid {
@@ -310,33 +316,14 @@ func (a *App) putFile(ctx context.Context, url, path string, size int64) error {
 // waitAndReport follows the deployment until it settles, then shows its
 // addresses (or what went wrong).
 func (a *App) waitAndReport(ctx context.Context, client *api.Client, project *api.Project, deploymentID string) error {
-	path := "/projects/" + api.Escape(project.ID) + "/deployments/" + api.Escape(deploymentID)
-	deadline := time.Now().Add(upWaitLimit)
-	last := ""
-	done := a.waiting("Deploying " + project.Name)
-	defer done()
-	var d api.Deployment
-	for {
-		if err := client.Get(ctx, path, &d); err != nil {
-			return err
-		}
-		state := describe(d)
-		if state != last {
-			a.printf("  %s\n", state)
-			last = state
-		}
-		if d.Settled() {
-			break
-		}
-		if time.Now().After(deadline) {
-			a.printf("Still not settled after %s; it carries on. Check with `cargoforge status`.\n", upWaitLimit)
-			return nil
-		}
-		if err := a.Sleep(ctx, a.PollInterval); err != nil {
-			return err
-		}
+	d, settled, err := a.waitDeployment(ctx, client, project, deploymentID)
+	if err != nil {
+		return err
 	}
-	done()
+	if !settled {
+		a.printf("Still not settled after %s; it carries on. Check with `cargoforge status`.\n", upWaitLimit)
+		return &exitCodeError{code: exitTimeout}
+	}
 	switch d.ActualState {
 	case "running":
 		a.printf("Deployed.\n")
@@ -346,14 +333,116 @@ func (a *App) waitAndReport(ctx context.Context, client *api.Client, project *ap
 		a.printf("Deployed, but not every service is healthy: %s\n", d.Problem())
 		a.printImagePathNotices(d)
 		_ = a.printEndpoints(ctx, client, project)
-		return errors.New("see `cargoforge logs SERVICE` for what went wrong")
+		return failedf("see `cargoforge logs SERVICE` for what went wrong")
 	default:
-		problem := d.Problem()
-		if problem == "" {
-			problem = "the deployment ended up " + d.ActualState
-		}
-		return fmt.Errorf("%s\nSee `cargoforge logs` for more", problem)
+		return failedf("%s\nSee `cargoforge logs` for more", deployProblem(d))
 	}
+}
+
+func deployProblem(d api.Deployment) string {
+	if problem := d.Problem(); problem != "" {
+		return problem
+	}
+	return "the deployment ended up " + d.ActualState
+}
+
+// waitDeployment follows the deployment until it settles or upWaitLimit
+// passes (settled false: it carries on), saying each new state.
+func (a *App) waitDeployment(ctx context.Context, client *api.Client, project *api.Project, deploymentID string) (api.Deployment, bool, error) {
+	path := "/projects/" + api.Escape(project.ID) + "/deployments/" + api.Escape(deploymentID)
+	deadline := time.Now().Add(upWaitLimit)
+	last := ""
+	done := a.waiting("Deploying " + project.Name)
+	defer done()
+	var d api.Deployment
+	for {
+		if err := client.Get(ctx, path, &d); err != nil {
+			return d, false, err
+		}
+		state := describe(d)
+		if state != last {
+			a.printf("  %s\n", state)
+			last = state
+		}
+		if d.Settled() {
+			return d, true, nil
+		}
+		if time.Now().After(deadline) {
+			return d, false, nil
+		}
+		if err := a.Sleep(ctx, a.PollInterval); err != nil {
+			return d, false, err
+		}
+	}
+}
+
+// deployResult is what up, fork, promote, redeploy and rollback print with
+// --json.
+type deployResult struct {
+	Project    *api.Project    `json:"project"`
+	Deployment *api.Deployment `json:"deployment"`
+	// Settled: the deployment finished starting (or failed). False with
+	// --detach, or when the CLI stopped waiting (exit code 6).
+	Settled   bool           `json:"settled"`
+	Endpoints []jsonEndpoint `json:"endpoints"`
+	// Notices are the validation's notes and warnings, and paths an image
+	// keeps data in that no volume covers.
+	Notices []string `json:"notices"`
+	// Which command's extras: fork's source, promote's, redeploy's changes,
+	// rollback's target.
+	ForkedFrom   *api.Project           `json:"forked_from,omitempty"`
+	PromotedFrom *promotedFrom          `json:"promoted_from,omitempty"`
+	RedeployOf   *int                   `json:"redeploy_of_version,omitempty"`
+	Images       map[string]imageChange `json:"image_changes,omitempty"`
+	RollbackTo   *int                   `json:"rolled_back_to_version,omitempty"`
+	Error        *jsonError             `json:"cli_error,omitempty"`
+}
+
+type promotedFrom struct {
+	Project *api.Project `json:"project"`
+	Version int          `json:"version"`
+}
+
+type imageChange struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// deployJSON waits for the deployment (unless detach) and prints res: the
+// --json ending of up, fork, promote, redeploy and rollback.
+func (a *App) deployJSON(ctx context.Context, client *api.Client, project *api.Project, d api.Deployment, detach bool, res *deployResult) error {
+	res.Project, res.Deployment = project, &d
+	res.Notices = append(res.Notices, a.notices...)
+	res.Endpoints = []jsonEndpoint{}
+	if detach {
+		return a.printJSON(res)
+	}
+	var outcome error
+	settled, ok, err := a.waitDeployment(ctx, client, project, d.ID)
+	res.Settled = ok
+	if err != nil {
+		return err
+	}
+	res.Deployment = &settled
+	res.Notices = append(res.Notices, settled.ImagePathNotices...)
+	switch {
+	case !res.Settled:
+		outcome = &codedError{code: exitTimeout,
+			msg: fmt.Sprintf("still not settled after %s; it carries on (check with `cargoforge status`)", upWaitLimit)}
+	case settled.ActualState == "running":
+	case settled.ActualState == "degraded":
+		outcome = failedf("deployed, but not every service is healthy: %s", settled.Problem())
+	default:
+		outcome = failedf("%s", deployProblem(settled))
+	}
+	if res.Settled && (settled.ActualState == "running" || settled.ActualState == "degraded") {
+		var endpoints []api.Endpoint
+		if err := client.Get(ctx, "/projects/"+api.Escape(project.ID)+"/endpoints", &endpoints); err != nil {
+			return err
+		}
+		res.Endpoints = jsonEndpoints(endpoints)
+	}
+	return a.printResult(res, outcome, func(e *jsonError) { res.Error = e })
 }
 
 // printImagePathNotices says which image paths aren't kept (no volume

@@ -123,7 +123,7 @@ func (a *App) resolveProject(ctx context.Context, client *api.Client, flagValue 
 			return nil, err
 		}
 		if project == nil {
-			return nil, fmt.Errorf("no project %q (see `cargoforge projects`)", want)
+			return nil, notFoundf("no project %q (see `cargoforge projects`)", want)
 		}
 		return project, nil
 	}
@@ -144,12 +144,12 @@ func (a *App) linkedProject(ctx context.Context, client *api.Client) (*api.Proje
 		return nil, err
 	}
 	if link == nil {
-		return nil, errors.New("this folder isn't linked to a project: run `cargoforge link`, or `cargoforge up` to create one")
+		return nil, notFoundf("this folder isn't linked to a project: run `cargoforge link`, or `cargoforge up` to create one")
 	}
 	var project api.Project
 	if err := client.Get(ctx, "/projects/"+api.Escape(link.ProjectID), &project); err != nil {
 		if api.IsStatus(err, http.StatusNotFound) {
-			return nil, fmt.Errorf("the linked project %s is gone; run `cargoforge link` again", link.Name)
+			return nil, notFoundf("the linked project %s is gone; run `cargoforge link` again", link.Name)
 		}
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func currentDeployment(ctx context.Context, client *api.Client, project *api.Pro
 			return &d, nil
 		}
 	}
-	return nil, fmt.Errorf("%s has nothing deployed yet: run `cargoforge up`", project.Name)
+	return nil, notFoundf("%s has nothing deployed yet: run `cargoforge up`", project.Name)
 }
 
 // serviceNames are the services of a deployment, from what it runs.

@@ -118,6 +118,31 @@ type Validation struct {
 	// Compared with the live version; nil before the first deploy or on an
 	// older server.
 	Changes *ComposeChanges `json:"changes"`
+	// Every problem with where it is in the file, and what the file would
+	// cost to run (backend docs/validate.md). Nil while the server's
+	// validate_all_problems flag is off, and on an older server.
+	Problems []ComposeProblem `json:"problems,omitempty"`
+	Estimate *ComposeEstimate `json:"estimate,omitempty"`
+}
+
+// ComposeProblem is one problem validate found: Path is dotted
+// (services.web.ports), empty for the file or project as a whole.
+type ComposeProblem struct {
+	Path    *string `json:"path"`
+	Code    string  `json:"code"`
+	Message string  `json:"message"`
+}
+
+// ComposeEstimate is what a valid file would cost to run, in US cents.
+type ComposeEstimate struct {
+	Currency               string         `json:"currency"`
+	CPUCores               float64        `json:"cpu_cores"`
+	MemoryMB               int            `json:"memory_mb"`
+	StorageGB              float64        `json:"storage_gb"`
+	PerHourCents           float64        `json:"per_hour_cents"`
+	PerMonthCents          int            `json:"per_month_cents"`
+	PerMonthBreakdownCents map[string]int `json:"per_month_breakdown_cents"`
+	Note                   string         `json:"note"`
 }
 
 // ComposeChanges is what a new compose file changes for the data of the

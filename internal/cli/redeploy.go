@@ -34,10 +34,10 @@ func parseImageArgs(args []string) (map[string]string, error) {
 		service, image, ok := strings.Cut(arg, "=")
 		service, image = strings.TrimSpace(service), strings.TrimSpace(image)
 		if !ok || service == "" || image == "" {
-			return nil, fmt.Errorf("%q isn't SERVICE=IMAGE (like web=myapp:1.3)", arg)
+			return nil, usagef("%q isn't SERVICE=IMAGE (like web=myapp:1.3)", arg)
 		}
 		if _, dup := images[service]; dup {
-			return nil, fmt.Errorf("%s is named twice", service)
+			return nil, usagef("%s is named twice", service)
 		}
 		images[service] = image
 	}
@@ -45,9 +45,10 @@ func parseImageArgs(args []string) (map[string]string, error) {
 }
 
 func (a *App) redeploy(ctx context.Context, args []string) error {
-	fs := a.flags("redeploy [SERVICE=IMAGE ...] [--project NAME] [--detach]", "redeploy")
+	fs := a.flags("redeploy [SERVICE=IMAGE ...] [--project NAME] [--detach] [--json]", "redeploy")
 	projectName := projectFlag(fs, "project name or id")
 	detach := fs.Bool("detach", false, "don't wait for it to finish")
+	a.jsonFlag(fs, "print the project, the deployment and its addresses as JSON (progress goes to stderr)")
 	if err := fs.Parse(interspersed(args, map[string]bool{"project": true, "p": true})); err != nil {
 		return err
 	}
@@ -79,6 +80,7 @@ func (a *App) redeploy(ctx context.Context, args []string) error {
 		return fmt.Errorf("v%d was built from source, so its images come from the build: change the compose file there (push, or `cargoforge up`)", plan.LiveVersion)
 	}
 	var changes []string
+	imageChanges := map[string]imageChange{}
 	for service, image := range images {
 		was, ok := plan.Images[service]
 		if !ok {
@@ -87,10 +89,11 @@ func (a *App) redeploy(ctx context.Context, args []string) error {
 				names = append(names, name)
 			}
 			sort.Strings(names)
-			return fmt.Errorf("v%d has no service named %q (it has: %s)", plan.LiveVersion, service, strings.Join(names, ", "))
+			return notFoundf("v%d has no service named %q (it has: %s)", plan.LiveVersion, service, strings.Join(names, ", "))
 		}
 		if was != image {
 			changes = append(changes, fmt.Sprintf("  %s: %s -> %s", service, was, image))
+			imageChanges[service] = imageChange{From: was, To: image}
 		}
 	}
 	sort.Strings(changes)
@@ -110,6 +113,10 @@ func (a *App) redeploy(ctx context.Context, args []string) error {
 		a.printf("Deploying %s v%d again as version %d, pulling any image whose tag has moved.\n", project.Name, plan.LiveVersion, d.Version)
 	default:
 		a.printf("Rebuilding %s v%d as version %d.\n", project.Name, plan.LiveVersion, d.Version)
+	}
+	if a.json {
+		live := plan.LiveVersion
+		return a.deployJSON(ctx, client, project, d, *detach, &deployResult{RedeployOf: &live, Images: imageChanges})
 	}
 	if *detach {
 		a.printf("Follow it with `cargoforge status`.\n")

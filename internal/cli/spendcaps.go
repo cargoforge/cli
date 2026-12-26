@@ -90,7 +90,7 @@ func (a *App) spendCaps(ctx context.Context, args []string) error {
 	}
 	fs := a.flags(usage, "spend-caps")
 	projectName := projectFlag(fs, "project name or id")
-	asJSON := fs.Bool("json", false, "print the caps as JSON")
+	asJSON := a.jsonFlag(fs, "print the caps as JSON")
 	values := map[string]*string{}
 	if sub == "set" {
 		for _, f := range spendCapFlags {

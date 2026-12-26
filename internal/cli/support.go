@@ -267,7 +267,7 @@ func (a *App) support(ctx context.Context, args []string) error {
 	var attach multiFlag
 	fs.Var(&attach, "attach", "with open or reply: attach this file (repeat for more)")
 	all := fs.Bool("all", false, "with ls: closed tickets too")
-	asJSON := fs.Bool("json", false, "print the result as JSON")
+	asJSON := a.jsonFlag(fs, "print the result as JSON")
 	valued := map[string]bool{
 		"project": true, "p": true, "subject": true, "message": true, "m": true,
 		"message-file": true, "category": true, "topic": true, "attach": true,

@@ -98,45 +98,50 @@ func completionSpecs() map[string]cmdSpec {
 }
 
 func commandSpecs() map[string]cmdSpec {
-	sandboxFlags := map[string]valueKind{"project": kSandbox, "p": kSandbox}
 	return map[string]cmdSpec{
 		"login":    {flags: map[string]valueKind{"api-url": kFree, "no-browser": kBool}},
-		"up":       {flags: projectFlags(map[string]valueKind{"f": kFile, "detach": kBool, "yes": kBool, "ttl": kTTL, "region": kFree, "stateless": kBool})},
+		"whoami":   {flags: map[string]valueKind{"json": kBool}},
+		"version":  {flags: map[string]valueKind{"json": kBool}},
+		"up":       {flags: projectFlags(map[string]valueKind{"f": kFile, "detach": kBool, "json": kBool, "yes": kBool, "ttl": kTTL, "region": kFree, "stateless": kBool})},
 		"validate": {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
 		"plan":     {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
 		"status":   {flags: projectFlags(map[string]valueKind{"json": kBool})},
-		"logs":     {flags: projectFlags(map[string]valueKind{"f": kBool, "tail": kFree}), args: first(kService)},
+		"logs":     {flags: projectFlags(map[string]valueKind{"f": kBool, "tail": kFree, "json": kBool}), args: first(kService)},
 		"shell":    {flags: projectFlags(map[string]valueKind{"root": kBool}), args: first(kService)},
-		"exec": {flags: projectFlags(map[string]valueKind{"timeout": kFree}), args: func(_ string, n int) valueKind {
+		"exec": {flags: projectFlags(map[string]valueKind{"timeout": kFree, "json": kBool}), args: func(_ string, n int) valueKind {
 			if n == 0 {
 				return kService
 			}
 			return kFile // the command and its arguments
 		}},
-		"extend":      {flags: sandboxFlags, args: first(kTTL)},
-		"end":         {flags: map[string]valueKind{"project": kSandbox, "p": kSandbox, "yes": kBool}},
-		"open":        {flags: projectFlags(nil), args: first(kEndpoint)},
-		"restart":     {flags: projectFlags(nil)},
-		"stop":        {flags: projectFlags(nil)},
-		"start":       {flags: projectFlags(nil)},
+		"extend":      {flags: map[string]valueKind{"project": kSandbox, "p": kSandbox, "json": kBool}, args: first(kTTL)},
+		"end":         {flags: map[string]valueKind{"project": kSandbox, "p": kSandbox, "yes": kBool, "json": kBool}},
+		"open":        {flags: projectFlags(map[string]valueKind{"json": kBool}), args: first(kEndpoint)},
+		"restart":     {flags: projectFlags(map[string]valueKind{"json": kBool})},
+		"stop":        {flags: projectFlags(map[string]valueKind{"json": kBool})},
+		"start":       {flags: projectFlags(map[string]valueKind{"json": kBool})},
 		"deployments": {flags: projectFlags(map[string]valueKind{"json": kBool, "n": kFree})},
-		"rollback":    {flags: projectFlags(map[string]valueKind{"detach": kBool}), args: first(kVersion)},
-		"promote":     {flags: projectFlags(map[string]valueKind{"detach": kBool, "from": kProject})},
+		"rollback":    {flags: projectFlags(map[string]valueKind{"detach": kBool, "json": kBool}), args: first(kVersion)},
+		"promote":     {flags: projectFlags(map[string]valueKind{"detach": kBool, "from": kProject, "json": kBool})},
 		"diff":        {flags: projectFlags(map[string]valueKind{"against": kVersion, "json": kBool}), args: first(kVersion)},
 		"ports":       {flags: projectFlags(map[string]valueKind{"json": kBool})},
 		"timeline":    {flags: projectFlags(map[string]valueKind{"attempt": kFree, "runs": kBool, "layers": kBool, "json": kBool})},
-		"redeploy":    {flags: projectFlags(map[string]valueKind{"detach": kBool})},
+		"redeploy":    {flags: projectFlags(map[string]valueKind{"detach": kBool, "json": kBool})},
 		"move": {flags: map[string]valueKind{"name": kFree, "region": kFree, "skip": kFree, "ssh-port": kFree,
 			"plan": kBool, "stop": kBool, "yes": kBool, "here": kBool}},
-		"fork": {flags: projectFlags(map[string]valueKind{"ttl": kTTL, "detach": kBool})},
+		"fork": {flags: projectFlags(map[string]valueKind{"ttl": kTTL, "detach": kBool, "json": kBool})},
 		"snapshot": {flags: projectFlags(map[string]valueKind{"json": kBool, "name": kFree, "count": kFree,
 			"ttl": kTTL, "prefix": kFree}), subs: subcommands["snapshot"]},
 		"projects":   {flags: map[string]valueKind{"json": kBool}, args: first(kProject)},
-		"link":       {flags: map[string]valueKind{"create": kBool, "region": kFree, "stateless": kBool}, args: first(kProject)},
+		"link":       {flags: map[string]valueKind{"create": kBool, "region": kFree, "stateless": kBool, "json": kBool}, args: first(kProject)},
 		"regions":    {flags: map[string]valueKind{"json": kBool}},
 		"servers":    {flags: map[string]valueKind{"json": kBool}},
-		"update":     {flags: map[string]valueKind{"check": kBool}},
+		"update":     {flags: map[string]valueKind{"check": kBool, "json": kBool}},
 		"completion": {subs: subcommands["completion"]},
+		"test": {flags: projectFlags(map[string]valueKind{"f": kFile, "repo": kBool, "ref": kFree, "service": kService,
+			"junit": kFree, "timeout": kFree, "keep": kFree, "json": kBool})},
+		"ci": {flags: projectFlags(map[string]valueKind{"github": kFree, "gitlab": kFree, "ref": kFree, "environment": kFree,
+			"json": kBool}), subs: []string{"trust"}},
 		"env": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["env"],
 			args: func(sub string, _ int) valueKind {
 				if sub == "set" || sub == "unset" || sub == "rm" {
@@ -163,7 +168,7 @@ func commandSpecs() map[string]cmdSpec {
 			}
 			return kNone
 		}},
-		"run": {flags: projectFlags(map[string]valueKind{"timeout": kFree, "detach": kBool, "d": kBool}), args: func(_ string, n int) valueKind {
+		"run": {flags: projectFlags(map[string]valueKind{"timeout": kFree, "detach": kBool, "d": kBool, "json": kBool}), args: func(_ string, n int) valueKind {
 			if n == 0 {
 				return kService
 			}
@@ -207,8 +212,8 @@ func commandSpecs() map[string]cmdSpec {
 		"backups": {flags: projectFlags(map[string]valueKind{
 			"json": kBool, "detach": kBool, "wait": kBool, "o": kFile,
 		}), subs: subcommands["backups"]},
-		"keep":    {flags: projectFlags(nil)},
-		"restore": {flags: projectFlags(nil)},
+		"keep":    {flags: projectFlags(map[string]valueKind{"json": kBool})},
+		"restore": {flags: projectFlags(map[string]valueKind{"json": kBool})},
 		"dev": {
 			flags: map[string]valueKind{
 				"f": kFile, "engine": kEngine, "fresh": kBool, "dir": kDir, "detach": kBool, "no-watch": kBool,

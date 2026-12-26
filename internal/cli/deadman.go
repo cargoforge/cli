@@ -52,7 +52,7 @@ func (a *App) deadMan(ctx context.Context, args []string) error {
 	}
 	fs := a.flags(usage, "dead-man")
 	projectName := projectFlag(fs, "project name or id")
-	asJSON := fs.Bool("json", false, "print the switch's state as JSON")
+	asJSON := a.jsonFlag(fs, "print the switch's state as JSON")
 	passphraseFile := fs.String("passphrase-file", "", "read the passphrase (or with --recovery-key, the recovery key) from this file, for a longer interval or off")
 	useRecovery := fs.Bool("recovery-key", false, "give the recovery key instead of the passphrase")
 	if err := fs.Parse(rest); err != nil {

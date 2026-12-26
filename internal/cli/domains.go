@@ -62,7 +62,7 @@ func (a *App) domains(ctx context.Context, args []string) error {
 	fs := a.flags(usage, "domains")
 	projectName := projectFlag(fs, "project name or id")
 	service := fs.String("service", "", "with add: the service to serve (one with a published port)")
-	asJSON := fs.Bool("json", false, "print the result as JSON")
+	asJSON := a.jsonFlag(fs, "print the result as JSON")
 	yes := fs.Bool("yes", false, "with edge on: don't ask before turning on the $1-a-month add-on")
 	if err := fs.Parse(interspersed(args[1:], map[string]bool{"project": true, "p": true, "service": true})); err != nil {
 		return err
@@ -135,6 +135,9 @@ func (a *App) domains(ctx context.Context, args []string) error {
 		}
 		if err := client.Do(ctx, http.MethodDelete, base+"/"+api.Escape(d.ID), nil, nil, nil); err != nil {
 			return err
+		}
+		if *asJSON {
+			return a.printJSON(map[string]any{"removed": d})
 		}
 		a.printf("Removed %s. Its DNS records are left as they are.\n", d.Hostname)
 		return nil

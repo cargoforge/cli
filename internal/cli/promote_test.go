@@ -82,7 +82,7 @@ func TestPromoteRefusesTheSameProjectAndAMissingOne(t *testing.T) {
 	if r := testApp(t, dir, "", "promote", "--from", "shop"); r.code != 1 || !strings.Contains(r.err.String(), "cargoforge rollback") {
 		t.Errorf("same: exit %d, err %q", r.code, r.err.String())
 	}
-	if r := testApp(t, dir, "", "promote", "--from", "nope"); r.code != 1 || !strings.Contains(r.err.String(), `no project "nope"`) {
+	if r := testApp(t, dir, "", "promote", "--from", "nope"); r.code != exitNotFound || !strings.Contains(r.err.String(), `no project "nope"`) {
 		t.Errorf("missing: exit %d, err %q", r.code, r.err.String())
 	}
 	if r := testApp(t, dir, "", "promote"); r.code == 0 || !strings.Contains(r.err.String(), "usage") {

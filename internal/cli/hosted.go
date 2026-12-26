@@ -19,12 +19,15 @@ import (
 type exitCodeError struct {
 	code int
 	msg  string
+	// kind is the --json error code; empty means the exit code's own.
+	kind string
 }
 
 func (e *exitCodeError) Error() string { return e.msg }
 
 // printJSON writes v as indented JSON, for --json.
 func (a *App) printJSON(v any) error {
+	a.printedJSON = true
 	enc := json.NewEncoder(a.Out)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
@@ -36,7 +39,7 @@ func (a *App) validate(ctx context.Context, args []string) error {
 	fs := a.flags("validate [-f compose.yml] [--project NAME] [--json]", "validate")
 	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
 	projectName := projectFlag(fs, "project name or id (default: the one this folder is linked to)")
-	asJSON := fs.Bool("json", false, "print the result as JSON")
+	asJSON := a.jsonFlag(fs, "print the result as JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -69,16 +72,29 @@ func (a *App) validate(ctx context.Context, args []string) error {
 		return err
 	}
 	if *asJSON {
-		if err := a.printJSON(check); err != nil {
-			return err
-		}
+		var invalid error
 		if !check.Valid {
-			return &exitCodeError{code: 1}
+			invalid = &exitCodeError{code: exitError, kind: "invalid",
+				msg: "the compose file wouldn't deploy: " + strings.Join(check.Errors, "; ")}
 		}
-		return nil
+		out := struct {
+			api.Validation
+			Error *jsonError `json:"cli_error,omitempty"`
+		}{Validation: check}
+		return a.printResult(&out, invalid, func(e *jsonError) { out.Error = e })
 	}
-	for _, e := range check.Errors {
-		a.printf("Error: %s\n", e)
+	if len(check.Problems) > 0 {
+		for _, p := range check.Problems {
+			if p.Path != nil && *p.Path != "" {
+				a.printf("Error at %s (%s): %s\n", *p.Path, p.Code, p.Message)
+			} else {
+				a.printf("Error (%s): %s\n", p.Code, p.Message)
+			}
+		}
+	} else {
+		for _, e := range check.Errors {
+			a.printf("Error: %s\n", e)
+		}
 	}
 	for _, n := range check.Notices {
 		a.printf("Note: %s\n", n)
@@ -102,6 +118,10 @@ func (a *App) validate(ctx context.Context, args []string) error {
 	} else {
 		a.printf("Valid: `cargoforge up` would deploy it to %s.\n", project.Name)
 	}
+	if e := check.Estimate; e != nil {
+		a.printf("Costs about $%.2f a month awake all month ($%.4f an hour). %s\n",
+			float64(e.PerMonthCents)/100, e.PerHourCents/100, e.Note)
+	}
 	return nil
 }
 
@@ -110,7 +130,7 @@ func (a *App) validate(ctx context.Context, args []string) error {
 func (a *App) deployments(ctx context.Context, args []string) error {
 	fs := a.flags("deployments [--project NAME] [--json] [-n N]", "deployments")
 	projectName := projectFlag(fs, "project name or id")
-	asJSON := fs.Bool("json", false, "print them as JSON")
+	asJSON := a.jsonFlag(fs, "print them as JSON")
 	limit := fs.Int("n", 10, "how many to show, newest first (0 for all)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -175,14 +195,15 @@ func listDeployments(ctx context.Context, client *api.Client, project *api.Proje
 }
 
 func (a *App) rollback(ctx context.Context, args []string) error {
-	fs := a.flags("rollback [VERSION] [--project NAME] [--detach]", "rollback")
+	fs := a.flags("rollback [VERSION] [--project NAME] [--detach] [--json]", "rollback")
 	projectName := projectFlag(fs, "project name or id")
 	detach := fs.Bool("detach", false, "don't wait for it to finish")
+	a.jsonFlag(fs, "print the project, the deployment and its addresses as JSON (progress goes to stderr)")
 	if err := fs.Parse(interspersed(args, map[string]bool{"project": true, "p": true})); err != nil {
 		return err
 	}
 	if fs.NArg() > 1 {
-		return errors.New("usage: cargoforge rollback [VERSION]")
+		return usagef("usage: cargoforge rollback [VERSION]")
 	}
 	client, err := a.client()
 	if err != nil {
@@ -204,7 +225,7 @@ func (a *App) rollback(ctx context.Context, args []string) error {
 	if fs.NArg() == 1 {
 		v, err := strconv.Atoi(strings.TrimPrefix(fs.Arg(0), "v"))
 		if err != nil {
-			return fmt.Errorf("%q isn't a version number (see `cargoforge deployments`)", fs.Arg(0))
+			return usagef("%q isn't a version number (see `cargoforge deployments`)", fs.Arg(0))
 		}
 		for i := range list {
 			if list[i].Version == v {
@@ -212,7 +233,7 @@ func (a *App) rollback(ctx context.Context, args []string) error {
 			}
 		}
 		if target == nil {
-			return fmt.Errorf("%s has no version %d (see `cargoforge deployments`)", project.Name, v)
+			return notFoundf("%s has no version %d (see `cargoforge deployments`)", project.Name, v)
 		}
 	} else {
 		// The newest version before the current one that can come back.
@@ -223,7 +244,7 @@ func (a *App) rollback(ctx context.Context, args []string) error {
 			}
 		}
 		if target == nil {
-			return errors.New("no earlier version to roll back to (see `cargoforge deployments`)")
+			return notFoundf("no earlier version to roll back to (see `cargoforge deployments`)")
 		}
 	}
 	if target.ID == current.ID {
@@ -235,6 +256,10 @@ func (a *App) rollback(ctx context.Context, args []string) error {
 		return err
 	}
 	a.printf("Rolling %s back to v%d, as version %d.\n", project.Name, target.Version, d.Version)
+	if a.json {
+		to := target.Version
+		return a.deployJSON(ctx, client, project, d, *detach, &deployResult{RollbackTo: &to})
+	}
 	if *detach {
 		a.printf("Follow it with `cargoforge status`.\n")
 		return nil
@@ -249,9 +274,10 @@ func (a *App) rollback(ctx context.Context, args []string) error {
 const execDefaultTimeout = 5 * time.Minute
 
 func (a *App) execRemote(ctx context.Context, args []string) error {
-	fs := a.flags("exec [--project NAME] [--timeout 5m] SERVICE COMMAND...", "exec")
+	fs := a.flags("exec [--project NAME] [--timeout 5m] [--json] SERVICE COMMAND...", "exec")
 	projectName := projectFlag(fs, "project name or id")
 	timeout := fs.Duration("timeout", execDefaultTimeout, "stop the command after this long")
+	a.jsonFlag(fs, "print the command's output and exit code as JSON once it ends (flags go before SERVICE)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -260,14 +286,14 @@ func (a *App) execRemote(ctx context.Context, args []string) error {
 		rest = rest[1:]
 	}
 	if len(rest) < 2 {
-		return errors.New("usage: cargoforge exec SERVICE COMMAND...")
+		return usagef("usage: cargoforge exec SERVICE COMMAND...")
 	}
 	service, command := rest[0], rest[1:]
 	if command[0] == "--" {
 		command = command[1:]
 	}
 	if len(command) == 0 {
-		return errors.New("usage: cargoforge exec SERVICE COMMAND...")
+		return usagef("usage: cargoforge exec SERVICE COMMAND...")
 	}
 	client, err := a.client()
 	if err != nil {
@@ -288,9 +314,14 @@ func (a *App) execRemote(ctx context.Context, args []string) error {
 		}
 		return err
 	}
+	var output strings.Builder
 	for {
 		if run.Output != "" {
-			fmt.Fprint(a.Out, run.Output)
+			if a.json {
+				output.WriteString(run.Output)
+			} else {
+				fmt.Fprint(a.Out, run.Output)
+			}
 		}
 		if run.Finished {
 			break
@@ -302,18 +333,30 @@ func (a *App) execRemote(ctx context.Context, args []string) error {
 		}
 		run = next
 	}
-	if run.Truncated {
-		fmt.Fprintln(a.Err, "[output truncated]")
-	}
-	if run.ExitCode != nil && *run.ExitCode != 0 {
-		return &exitCodeError{code: *run.ExitCode}
-	}
-	if run.Status != "succeeded" {
+	var failed error
+	switch {
+	case run.ExitCode != nil && *run.ExitCode != 0:
+		failed = &exitCodeError{code: *run.ExitCode, kind: "command_failed",
+			msg: jsonOnly(a.json, fmt.Sprintf("the command exited with code %d", *run.ExitCode))}
+	case run.Status != "succeeded":
 		msg := "the command didn't finish: " + strings.ReplaceAll(run.Status, "_", " ")
 		if run.Error != nil && *run.Error != "" {
 			msg = *run.Error
 		}
-		return &exitCodeError{code: 1, msg: msg}
+		failed = &exitCodeError{code: 1, msg: msg}
 	}
-	return nil
+	if a.json {
+		run.Output = output.String()
+		out := struct {
+			Project *api.Project `json:"project"`
+			Command []string     `json:"command"`
+			api.ExecRun
+			Error *jsonError `json:"cli_error,omitempty"`
+		}{Project: project, Command: command, ExecRun: run}
+		return a.printResult(&out, failed, func(e *jsonError) { out.Error = e })
+	}
+	if run.Truncated {
+		fmt.Fprintln(a.Err, "[output truncated]")
+	}
+	return failed
 }
