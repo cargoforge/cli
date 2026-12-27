@@ -99,6 +99,33 @@ func TestCiTrustAddSendsTheRepositoryAndRef(t *testing.T) {
 	}
 }
 
+func TestCiTrustAddSaysWhetherItsVerified(t *testing.T) {
+	for _, verified := range []bool{true, false} {
+		f := newFakeAPI(t)
+		signedIn(t, f)
+		dir := t.TempDir()
+		linked(t, dir)
+		oidcFlagOn(f, true)
+		f.project()
+		f.json("POST /projects/"+projectID+"/ci-trusts", 201, map[string]any{
+			"id": "t1", "provider": "github", "repository": "acme/web", "verified": verified,
+		})
+
+		r := testApp(t, dir, "", "ci", "trust", "add", "--github", "acme/web")
+
+		if r.code != 0 {
+			t.Fatalf("exit %d: %s", r.code, r.err.String())
+		}
+		out := r.out.String()
+		if strings.Contains(out, "(any branch or tag), verified may now deploy") != verified {
+			t.Fatalf("verified %v, output: %s", verified, out)
+		}
+		if strings.Contains(out, "Not verified: connect acme/web") == verified {
+			t.Fatalf("verified %v, output: %s", verified, out)
+		}
+	}
+}
+
 func TestCiTrustAddNeedsOneRepository(t *testing.T) {
 	f := newFakeAPI(t)
 	signedIn(t, f)

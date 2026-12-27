@@ -29,6 +29,7 @@ type ciTrust struct {
 	Provider     string     `json:"provider"`
 	Repository   string     `json:"repository"`
 	RepositoryID *string    `json:"repository_id"`
+	Verified     bool       `json:"verified"`
 	Ref          *string    `json:"ref"`
 	Environment  *string    `json:"environment"`
 	LastUsedAt   *time.Time `json:"last_used_at"`
@@ -125,6 +126,9 @@ func (a *App) ci(ctx context.Context, args []string) error {
 			return a.printJSON(trust)
 		}
 		a.printf("CI jobs of %s may now deploy %s, with a key that lasts minutes.\n", describeTrust(trust), project.Name)
+		if !trust.Verified {
+			a.printf("Not verified: connect %s to one of your projects, then add the trust again, so no other account's trust of the same name can get in its way.\n", trust.Repository)
+		}
 		a.printf("In the job, `cargoforge` needs no token: see https://docs.cargoforge.dev/automate/ci-oidc/\n")
 		return nil
 	case "rm", "remove":
@@ -152,6 +156,9 @@ func describeTrust(t ciTrust) string {
 	}
 	if t.Environment != nil {
 		text += ", environment " + *t.Environment
+	}
+	if t.Verified {
+		text += ", verified"
 	}
 	return text
 }
