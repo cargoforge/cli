@@ -115,7 +115,7 @@ func ttlError(err error) error {
 	}
 	switch apiErr.Code {
 	case "invalid_ttl":
-		return errors.New("a sandbox's time limit has to be between 1m and 1h (" + apiErr.Message + ")")
+		return errors.New("a sandbox's time limit has to be between 1m and 1h, or longer with a key that allows it (" + apiErr.Message + ")")
 	case "sandbox_limit_reached":
 		return errors.New(apiErr.Message + " List them with `cargoforge projects`; end one with `cargoforge end --project NAME`.")
 	}

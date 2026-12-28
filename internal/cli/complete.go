@@ -188,7 +188,7 @@ func commandSpecs() map[string]cmdSpec {
 		"webhooks": {flags: projectFlags(map[string]valueKind{"json": kBool, "events": kFree, "description": kFree, "limit": kFree}),
 			subs: subcommands["webhooks"]},
 		"child-keys": {flags: map[string]valueKind{"json": kBool, "scope": kFree, "expires": kFree, "spend-limit": kFree,
-			"max-containers": kFree, "project": kProject},
+			"max-containers": kFree, "max-sandboxes": kFree, "project": kProject},
 			subs: subcommands["child-keys"]},
 		"environment": {flags: projectFlags(map[string]valueKind{"json": kBool, "name": kFree, "ttl": kFree, "m": kFree,
 			"rm": kFree, "no-redeploy": kBool, "title": kFree, "body": kFree, "ready": kBool, "method": kFree, "delete-branch": kBool}),

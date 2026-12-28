@@ -32,6 +32,8 @@ type childKey struct {
 	LastUsedAt             *time.Time `json:"last_used_at,omitempty"`
 	MonthlySpendLimitCents *int64     `json:"monthly_spend_limit_cents"`
 	MaxContainers          *int       `json:"max_containers"`
+	MaxSandboxes           *int       `json:"max_sandboxes,omitempty"`
+	MaxSandboxHours        *int       `json:"max_sandbox_hours,omitempty"`
 	ParentAPIKeyID         *string    `json:"parent_api_key_id"`
 	ProjectIDs             []string   `json:"project_ids"`
 	SpendThisPeriodCents   *int64     `json:"spend_this_period_cents,omitempty"`
@@ -70,7 +72,7 @@ func parseLifetime(s string) (int, error) {
 
 func (a *App) childKeys(ctx context.Context, args []string) error {
 	usage := "child-keys [ls] [--json] | child-keys create NAME [--scope read|deploy] [--expires 2h] " +
-		"[--spend-limit $] [--max-containers N] [--project NAME]... | child-keys rm ID"
+		"[--spend-limit $] [--max-containers N] [--max-sandboxes N] [--project NAME]... | child-keys rm ID"
 	sub := "ls"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		sub, args = args[0], args[1:]
@@ -80,11 +82,12 @@ func (a *App) childKeys(ctx context.Context, args []string) error {
 	expires := fs.String("expires", "", "with create: how long it lasts, like 30m, 2h or 7d (default 24h, never past this key's own end)")
 	spendLimit := fs.String("spend-limit", "", "with create: what its deployments may cost this billing period, in dollars (default this key's)")
 	maxContainers := fs.Int("max-containers", 0, "with create: how many containers it may run at once (default this key's)")
+	maxSandboxes := fs.Int("max-sandboxes", 0, "with create: how many sandboxes it may have at once (default this key's)")
 	var projects stringList
 	fs.Var(&projects, "project", "with create: limit it to this project (name or id); repeat for more")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	if err := fs.Parse(interspersed(args, map[string]bool{
-		"scope": true, "expires": true, "spend-limit": true, "max-containers": true, "project": true,
+		"scope": true, "expires": true, "spend-limit": true, "max-containers": true, "max-sandboxes": true, "project": true,
 	})); err != nil {
 		return err
 	}
@@ -151,6 +154,12 @@ func (a *App) childKeys(ctx context.Context, args []string) error {
 		}
 		if *maxContainers > 0 {
 			body["max_containers"] = *maxContainers
+		}
+		if *maxSandboxes < 0 {
+			return errors.New("--max-sandboxes: give a number of sandboxes, 1 or more")
+		}
+		if *maxSandboxes > 0 {
+			body["max_sandboxes"] = *maxSandboxes
 		}
 		if len(projects) > 0 {
 			ids := []string{}
