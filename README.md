@@ -18,6 +18,9 @@ first time), waits until it's running, and prints its public addresses.
 | `up [-f file] [--detach]` | Deploy, and wait for it |
 | `validate [-f file] [--scan]` | Check the compose file without deploying (exits 1 if it wouldn't deploy); `--scan` lists each image's known vulnerabilities |
 | `scan-gate [set critical\|high\|medium\|off]` | Block deploys whose images have known vulnerabilities, from a severity up |
+| `provenance [VERSION] [--verify] [--sbom SERVICE]` | The signed record of what was built, and its package list (SBOM) |
+| `identity [--aws-policy SERVICE --aws-account ID]` | What to trust at AWS, Google Cloud or Vault, so services sign in without a stored key |
+| `image-signing set --require on [--key cosign.pub] [--trust postgres]` | Only run images built here, signed with your keys or trusted by name |
 | `preview-data [set \| refresh]` | Give new pull request previews a masked copy of the project's data (`--copy`, `--mask`), or a seed command (`--seed`) |
 | `dev [--detach]` / `dev down` / `dev cron NAME` | Run it on this machine, as on CargoForge, with your Docker or Podman or a built-in runtime |
 | `dev logs [service] [-f]` / `dev ps` | The local app's logs (exited services too) and states, with any engine |
@@ -30,11 +33,21 @@ first time), waits until it's running, and prints its public addresses.
 | `dev runtime [status\|stop\|delete\|resize]` | The built-in runtime's VM (`resize --memory GiB --cpus N`) |
 | `status` | The current deployment and addresses |
 | `logs [service] [-f] [--tail N]` | Logs; `-f` follows them live |
+| `logs [service] --search TEXT [--since 2h] [--until TIME] [--limit N]` | Find text in the logs the project keeps, across versions |
+| `metrics [service] [--since 1h]` | Requests, error rate, latency, CPU, memory and restarts of each service |
+| `alerts [ls \| add METRIC --above N [--service NAME] [--over 5m] \| rm ID]` | Get an email and a webhook when a metric passes a number |
+| `settings [show \| export]` | What the compose file sets in the project; `export` prints the block that would |
+| `members [ls \| set EMAIL viewer\|deployer\|admin \| rm EMAIL]` | Let a teammate see, deploy or manage the project |
+| `events [--since 7d] [--until TIME] [--project NAME] [--csv]` | What happened on the account and who did it |
+| `modules [ls \| show MODULE \| publish FILE \| share NAME \| unshare NAME \| withdraw NAME@N \| expand [FILE]]` | Ready-made services with inputs for the compose file: CargoForge's, and your own |
+| `log-settings [show \| set --days N]` | Keep the project's logs for some days (0 stops and deletes them) |
+| `log-drains [ls \| add URL \| rm ID \| test ID]` | Send the project's logs to a log service |
 | `up --ttl 30m` | Deploy to a sandbox that deletes itself after that long (up to 1h); again extends it |
 | `exec SERVICE CMD...` | Run a command in a sandbox's service; exits with its exit code |
 | `extend 30m` / `end` | Give the sandbox more time, or delete it now |
 | `deployments` / `rollback [VERSION]` | Recent versions; deploy an earlier one again |
 | `shell [service] [--root]` | A shell in a running service |
+| `shell --failed [NAME]` | A shell in a copy of what failed: a build step, cron run, one-off run, pipeline step or crashed service |
 | `open [service]` | Open a service's address in the browser |
 | `env ls` / `env set K=V` / `env unset K` | Environment variables (write-only values) |
 | `cron ls` / `cron run NAME` / `cron logs NAME` | Cron jobs |

@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -557,6 +559,13 @@ func (a *App) printEndpoints(ctx context.Context, client *api.Client, project *a
 			note = " (starting)"
 		}
 		a.printf("  %-16s %s%s\n", e.ServiceName, e.URL(), note)
+		for _, r := range e.Routes {
+			match := r.Path
+			for _, name := range slices.Sorted(maps.Keys(r.Headers)) {
+				match += " " + name + ": " + r.Headers[name]
+			}
+			a.printf("  %-16s   %s goes to %s\n", "", match, r.To)
+		}
 	}
 	return nil
 }

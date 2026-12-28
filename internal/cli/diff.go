@@ -179,6 +179,8 @@ func deref(s *string) string {
 const planFlag = "deployment_plan"
 
 type planResponse struct {
+	// What the file's x-cargoforge block would change in the project.
+	Settings []settingChange `json:"settings,omitempty"`
 	api.Validation
 	Plan *deploymentDiff `json:"plan"`
 }
@@ -237,6 +239,9 @@ func (a *App) plan(ctx context.Context, args []string) error {
 	}
 	for _, n := range check.Notices {
 		a.printf("Note: %s\n", n)
+	}
+	if check.Valid {
+		a.printSettingChanges(check.Settings)
 	}
 	switch {
 	case !check.Valid:

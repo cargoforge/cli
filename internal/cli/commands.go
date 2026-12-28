@@ -164,13 +164,22 @@ func lifecycle(action string) func(*App, context.Context, []string) error {
 // logs -----------------------------------------------------------------------
 
 func (a *App) logs(ctx context.Context, args []string) error {
-	fs := a.flags("logs [service] [-f] [--tail N] [--project NAME] [--json]", "logs")
+	fs := a.flags("logs [service] [-f] [--tail N] [--search TEXT [--since 2h] [--until TIME] [--limit N]] [--project NAME] [--json]", "logs")
 	follow := fs.Bool("f", false, "follow: keep showing new lines")
 	tail := fs.Int("tail", 0, "only the last N lines of each service")
+	search := fs.String("search", "", "find `text` in the logs the project keeps, across versions (see log-settings)")
+	since := fs.String("since", "", "with --search, or on its own: kept logs from this `time` on (2h, 3d, 2027-01-31T09:30:00Z)")
+	until := fs.String("until", "", "the same, up to this `time`")
+	limit := fs.Int("limit", 200, "with --search, --since or --until: at most this many lines, the newest")
 	projectName := projectFlag(fs, "project name or id")
 	a.jsonFlag(fs, "print {service: text} as JSON; with -f, one JSON object per line as it comes")
-	if err := fs.Parse(interspersed(args, map[string]bool{"tail": true, "project": true, "p": true})); err != nil {
+	if err := fs.Parse(interspersed(args, map[string]bool{"tail": true, "project": true, "p": true,
+		"search": true, "since": true, "until": true, "limit": true})); err != nil {
 		return err
+	}
+	kept := *search != "" || *since != "" || *until != ""
+	if kept && (*follow || *tail != 0 || *limit < 1) {
+		return errors.New("--search, --since and --until read kept logs: they don't go with -f or --tail, and --limit starts at 1")
 	}
 	client, err := a.client()
 	if err != nil {
@@ -179,6 +188,9 @@ func (a *App) logs(ctx context.Context, args []string) error {
 	project, err := a.resolveProject(ctx, client, *projectName)
 	if err != nil {
 		return err
+	}
+	if kept {
+		return a.searchLogs(ctx, client, project, logQuery{*search, fs.Arg(0), *since, *until, *limit})
 	}
 	d, err := currentDeployment(ctx, client, project)
 	if err != nil {

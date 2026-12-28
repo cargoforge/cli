@@ -44,14 +44,15 @@ type egressState struct {
 }
 
 func (a *App) egress(ctx context.Context, args []string) error {
-	usage := "egress [status] | egress on | egress off | egress allow HOST... | egress disallow HOST..."
+	usage := "egress [status] | egress on | egress off | egress allow HOST... | egress disallow HOST... | egress ip [on|off]"
 	if len(args) == 0 || asksForHelp(args) {
 		args = append([]string{"status"}, args...)
 	}
 	fs := a.flags(usage, "egress")
 	projectName := projectFlag(fs, "project name or id")
 	asJSON := a.jsonFlag(fs, "print the result as JSON")
-	if err := fs.Parse(args[1:]); err != nil {
+	yes := fs.Bool("yes", false, "with `ip off`: don't ask")
+	if err := fs.Parse(interspersed(args[1:], map[string]bool{"project": true})); err != nil {
 		return err
 	}
 	client, err := a.client()
@@ -61,6 +62,9 @@ func (a *App) egress(ctx context.Context, args []string) error {
 	project, err := a.resolveProject(ctx, client, *projectName)
 	if err != nil {
 		return err
+	}
+	if args[0] == "ip" {
+		return a.outboundIP(ctx, client, project, fs.Args(), *asJSON, *yes)
 	}
 	base := "/projects/" + api.Escape(project.ID) + "/egress"
 	var state egressState
@@ -168,4 +172,76 @@ func plural(n int) string {
 		return ""
 	}
 	return "s"
+}
+
+// egress ip ------------------------------------------------------------------
+//
+// docs/outbound-ips.md: a static address the project's connections to the
+// internet come from, for a partner that allows only addresses it knows.
+
+const outboundIPsFlag = "outbound_ips"
+
+type outboundIP struct {
+	Address *string `json:"address"`
+	State   string  `json:"state"`
+	Since   *string `json:"since"`
+}
+
+func (a *App) outboundIP(ctx context.Context, client *api.Client, project *api.Project, args []string, asJSON, yes bool) error {
+	action := "status"
+	if len(args) > 0 {
+		action = args[0]
+	}
+	if len(args) > 1 || (action != "status" && action != "on" && action != "off") {
+		return errors.New("usage: cargoforge egress ip [on|off]")
+	}
+	path := "/projects/" + api.Escape(project.ID) + "/outbound-ip"
+	var ip outboundIP
+	// Giving one up works with the flag off too.
+	if action != "off" {
+		if err := requireFlag(ctx, client, outboundIPsFlag, "`egress ip`"); err != nil {
+			return err
+		}
+	}
+	var err error
+	switch action {
+	case "on":
+		err = client.Do(ctx, http.MethodPut, path, nil, &ip, nil)
+	case "off":
+		if err := client.Get(ctx, path, &ip); err != nil {
+			return err
+		}
+		if ip.Address != nil && !yes {
+			if !a.Interactive {
+				return errors.New("pass --yes to give up the address: you can't get the same one back")
+			}
+			answer := a.readLine(fmt.Sprintf("Give up %s? You can't get it back. [y/N] ", *ip.Address))
+			if !strings.EqualFold(strings.TrimSpace(answer), "y") {
+				return errors.New("nothing changed")
+			}
+		}
+		err = client.Do(ctx, http.MethodDelete, path, nil, &ip, nil)
+	default:
+		err = client.Get(ctx, path, &ip)
+	}
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return a.printJSON(ip)
+	}
+	if ip.Address == nil {
+		a.printf("No static outbound IP. Its connections come from its server's address, which can change.\n")
+		return nil
+	}
+	a.printf("Outbound IP: %s\n", *ip.Address)
+	switch ip.State {
+	case "active":
+		a.printf("Active: the project's connections come from it.\n")
+	case "away":
+		a.printf("Not in use: the project moved to another server, and the address has to follow. We're on it.\n")
+	default:
+		a.printf("Not in use yet. It takes a few seconds, and the project has to be running.\n")
+	}
+	return nil
 }

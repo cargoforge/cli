@@ -22,9 +22,7 @@ var shellCommand = []string{"sh", "-c", "if command -v bash >/dev/null 2>&1; the
 // when it has no container.
 func (a *App) serviceState(ctx context.Context, e *engine, run *devRun, service string) string {
 	args := append([]string{}, e.Compose[1:]...)
-	for _, f := range run.files {
-		args = append(args, "-f", f)
-	}
+	args = append(args, run.composeFiles()...)
 	out, err := a.probeEnv(ctx, run.dir, e.Env, e.Compose[0], append(args, "ps", "--all", "--format", "json")...)
 	if err != nil {
 		return ""

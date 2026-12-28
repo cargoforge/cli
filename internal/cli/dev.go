@@ -53,6 +53,21 @@ type devRun struct {
 	given   []string // the compose files themselves: files, without the overrides
 	plan    *compose.DevPlan
 	envPath string
+	// expanded: files[0] is a copy in .cargoforge with the modules put in,
+	// so relative paths need the folder named.
+	expanded bool
+}
+
+// composeFiles is `-f` for each file, for Docker Compose.
+func (r *devRun) composeFiles() []string {
+	var args []string
+	if r.expanded {
+		args = append(args, "--project-directory", r.dir)
+	}
+	for _, f := range r.files {
+		args = append(args, "-f", f)
+	}
+	return args
 }
 
 func (a *App) dev(ctx context.Context, args []string) error {
@@ -283,6 +298,13 @@ func (a *App) prepareDev(ctx context.Context, base string, names []string, start
 	if starting && !pulled {
 		a.syncEnvNames(ctx, run.dir, run.envPath)
 	}
+	full, err := a.expandForDev(ctx, p, dir, run.envPath)
+	if err != nil {
+		return nil, err
+	}
+	if full != p {
+		p, run.files[0], run.expanded = full, full, true
+	}
 	opts := compose.DevOptions{}
 	if set, _ := readEnvFile(run.envPath); len(set) > 0 {
 		opts.EnvFile = run.envPath
@@ -314,17 +336,15 @@ func checkCron(plan *compose.DevPlan, name string) error {
 // compose runs one Docker Compose command in the foreground.
 func (a *App) compose(ctx context.Context, e *engine, run *devRun, args ...string) error {
 	full := append([]string{}, e.Compose[1:]...)
-	for _, f := range run.files {
-		full = append(full, "-f", f)
-	}
+	full = append(full, run.composeFiles()...)
 	full = append(full, args...)
 	return a.execute(ctx, ExecRequest{Name: e.Compose[0], Args: full, Dir: run.dir, Env: e.Env, Stdin: a.In, Stdout: a.Out, Stderr: a.Err})
 }
 
 func (a *App) devUp(ctx context.Context, e *engine, run *devRun, detach, watch bool) error {
-	shown := filepath.Base(run.files[0])
+	shown := filepath.Base(run.given[0])
 	if run.dir != a.Dir {
-		shown = relTo(a.Dir, run.files[0])
+		shown = relTo(a.Dir, run.given[0])
 	}
 	a.printf("Running %s with %s.\n", shown, e.Name)
 	for _, note := range run.plan.Notes {
@@ -380,9 +400,7 @@ type psEntry struct {
 // printAddresses lists each service's published ports as local URLs.
 func (a *App) printAddresses(ctx context.Context, e *engine, run *devRun) {
 	args := append([]string{}, e.Compose[1:]...)
-	for _, f := range run.files {
-		args = append(args, "-f", f)
-	}
+	args = append(args, run.composeFiles()...)
 	out, err := a.probeEnv(ctx, run.dir, e.Env, e.Compose[0], append(args, "ps", "--format", "json")...)
 	if err != nil {
 		return

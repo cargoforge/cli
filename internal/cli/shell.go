@@ -16,11 +16,14 @@ import (
 	"github.com/cargoforge/cli/internal/api"
 )
 
+const failedShellFlag = "failed_shell"
+
 func (a *App) shell(ctx context.Context, args []string) error {
-	fs := a.flags("shell [service] [--root] [--project NAME]", "shell")
+	fs := a.flags("shell [service] [--root] [--failed] [--project NAME]", "shell")
+	failed := fs.Bool("failed", false, "in a copy of what failed: a build step, cron run, one-off run, pipeline step or crashed service")
 	asRoot := fs.Bool("root", false, "as root, instead of the image's own user")
 	projectName := projectFlag(fs, "project name or id")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(interspersed(args, map[string]bool{"project": true})); err != nil {
 		return err
 	}
 	if !isTerminal(os.Stdin) || !isTerminal(os.Stdout) {
@@ -34,21 +37,33 @@ func (a *App) shell(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	d, err := currentDeployment(ctx, client, project)
-	if err != nil {
-		return err
+	var path string
+	body := map[string]any{"as_root": *asRoot}
+	if *failed {
+		failure, err := a.pickFailure(ctx, client, project, fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		if failure.Error != nil {
+			fmt.Fprintf(a.Err, "%s: %s\n", failure.Title, strings.TrimSpace(*failure.Error))
+		}
+		path = fmt.Sprintf("/projects/%s/failures/%s/shell-sessions", api.Escape(project.ID), api.Escape(failure.ID))
+	} else {
+		d, err := currentDeployment(ctx, client, project)
+		if err != nil {
+			return err
+		}
+		names, err := serviceNames(ctx, client, project, d)
+		if err != nil {
+			return err
+		}
+		service, err := pickService(names, fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		path = fmt.Sprintf("/projects/%s/deployments/%s/shell-sessions", api.Escape(project.ID), api.Escape(d.ID))
+		body["service"] = service
 	}
-	names, err := serviceNames(ctx, client, project, d)
-	if err != nil {
-		return err
-	}
-	service, err := pickService(names, fs.Arg(0))
-	if err != nil {
-		return err
-	}
-
-	path := fmt.Sprintf("/projects/%s/deployments/%s/shell-sessions", api.Escape(project.ID), api.Escape(d.ID))
-	body := map[string]any{"service": service, "as_root": *asRoot}
 	var opened api.ShellOpened
 	for attempt := 0; ; attempt++ {
 		err = client.Post(ctx, path, body, &opened)
@@ -74,6 +89,43 @@ func (a *App) shell(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(a.Err, "Connecting to %s%s... (exit the shell, or press Ctrl-] then q, to leave)\n", opened.Service, who)
 	return runShell(ctx, url, os.Stdin, os.Stdout, os.Stderr)
+}
+
+// pickFailure is what `shell --failed [NAME]` opens: the failure named (by
+// its name, title or id), else the newest one.
+func (a *App) pickFailure(ctx context.Context, client *api.Client, project *api.Project, name string) (*api.Failure, error) {
+	if err := requireFlag(ctx, client, failedShellFlag, "`shell --failed`"); err != nil {
+		return nil, err
+	}
+	var failures []api.Failure
+	if err := client.Get(ctx, "/projects/"+api.Escape(project.ID)+"/failures", &failures); err != nil {
+		return nil, err
+	}
+	if len(failures) == 0 {
+		return nil, fmt.Errorf("nothing that failed in %s is kept: a failed run or build step is kept for 30 minutes, a crashed service until the next deploy", project.Name)
+	}
+	if name == "" {
+		return newestFailure(failures), nil
+	}
+	titles := make([]string, 0, len(failures))
+	for i, f := range failures {
+		if name == f.ID || name == f.Name || name == f.Title {
+			return &failures[i], nil
+		}
+		titles = append(titles, f.Name+" ("+f.Title+")")
+	}
+	return nil, fmt.Errorf("nothing named %q failed lately; what did: %s", name, strings.Join(titles, ", "))
+}
+
+// newestFailure prefers a failed run or build step, which came with a time;
+// the API lists those newest first, after the services that are down.
+func newestFailure(failures []api.Failure) *api.Failure {
+	for i := range failures {
+		if failures[i].Kind != "service" {
+			return &failures[i]
+		}
+	}
+	return &failures[0]
 }
 
 // runShell joins the session's WebSocket to this terminal: binary frames are

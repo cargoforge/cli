@@ -99,16 +99,24 @@ func completionSpecs() map[string]cmdSpec {
 
 func commandSpecs() map[string]cmdSpec {
 	return map[string]cmdSpec{
-		"login":     {flags: map[string]valueKind{"api-url": kFree, "no-browser": kBool}},
-		"whoami":    {flags: map[string]valueKind{"json": kBool}},
-		"version":   {flags: map[string]valueKind{"json": kBool}},
-		"up":        {flags: projectFlags(map[string]valueKind{"f": kFile, "detach": kBool, "json": kBool, "yes": kBool, "ttl": kTTL, "region": kFree, "stateless": kBool, "template": kFree})},
-		"templates": {flags: map[string]valueKind{"json": kBool}},
-		"validate":  {flags: projectFlags(map[string]valueKind{"f": kFile, "scan": kBool, "json": kBool})},
-		"plan":      {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
-		"status":    {flags: projectFlags(map[string]valueKind{"json": kBool})},
-		"logs":      {flags: projectFlags(map[string]valueKind{"f": kBool, "tail": kFree, "json": kBool}), args: first(kService)},
-		"shell":     {flags: projectFlags(map[string]valueKind{"root": kBool}), args: first(kService)},
+		"login":        {flags: map[string]valueKind{"api-url": kFree, "no-browser": kBool}},
+		"whoami":       {flags: map[string]valueKind{"json": kBool}},
+		"version":      {flags: map[string]valueKind{"json": kBool}},
+		"up":           {flags: projectFlags(map[string]valueKind{"f": kFile, "detach": kBool, "json": kBool, "yes": kBool, "ttl": kTTL, "region": kFree, "stateless": kBool, "template": kFree})},
+		"templates":    {flags: map[string]valueKind{"json": kBool}},
+		"validate":     {flags: projectFlags(map[string]valueKind{"f": kFile, "scan": kBool, "json": kBool})},
+		"plan":         {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
+		"status":       {flags: projectFlags(map[string]valueKind{"json": kBool})},
+		"logs":         {flags: projectFlags(map[string]valueKind{"f": kBool, "tail": kFree, "search": kFree, "since": kFree, "until": kFree, "limit": kFree, "json": kBool}), args: first(kService)},
+		"metrics":      {flags: projectFlags(map[string]valueKind{"since": kFree, "json": kBool}), args: first(kService)},
+		"alerts":       {flags: projectFlags(map[string]valueKind{"above": kFree, "below": kFree, "service": kService, "over": kFree, "no-email": kBool, "json": kBool}), subs: subcommands["alerts"]},
+		"settings":     {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["settings"]},
+		"modules":      {flags: map[string]valueKind{"definition": kBool, "json": kBool}, subs: subcommands["modules"]},
+		"members":      {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["members"]},
+		"events":       {flags: projectFlags(map[string]valueKind{"since": kFree, "until": kFree, "csv": kBool, "json": kBool})},
+		"log-settings": {flags: projectFlags(map[string]valueKind{"days": kFree, "json": kBool}), subs: subcommands["log-settings"]},
+		"log-drains":   {flags: projectFlags(map[string]valueKind{"format": kFree, "header": kFree, "json": kBool}), subs: subcommands["log-drains"]},
+		"shell":        {flags: projectFlags(map[string]valueKind{"root": kBool, "failed": kBool}), args: first(kService)},
 		"exec": {flags: projectFlags(map[string]valueKind{"timeout": kFree, "json": kBool}), args: func(_ string, n int) valueKind {
 			if n == 0 {
 				return kService
@@ -153,10 +161,15 @@ func commandSpecs() map[string]cmdSpec {
 		"costs": {flags: projectFlags(map[string]valueKind{"json": kBool})},
 		"spend-caps": {flags: projectFlags(map[string]valueKind{"json": kBool, "cap": kFree, "preview": kFree, "branch": kFree, "run": kFree}),
 			subs: subcommands["spend-caps"]},
+		"provenance": {flags: projectFlags(map[string]valueKind{"verify": kBool, "key": kFile, "sbom": kService,
+			"o": kFile, "json": kBool}), args: first(kVersion)},
+		"identity": {flags: projectFlags(map[string]valueKind{"aws-policy": kService, "aws-account": kFree, "json": kBool})},
+		"image-signing": {flags: projectFlags(map[string]valueKind{"require": kFree, "seal": kFree, "trust": kFree,
+			"untrust": kFree, "key": kFile, "no-keys": kBool, "json": kBool}), subs: subcommands["image-signing"]},
 		"scan-gate": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["scan-gate"]},
 		"preview-data": {flags: projectFlags(map[string]valueKind{"json": kBool, "copy": kOnOff, "mask": kFree,
 			"seed": kFree, "max-age": kFree, "wait": kBool}), subs: subcommands["preview-data"]},
-		"egress": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["egress"],
+		"egress": {flags: projectFlags(map[string]valueKind{"json": kBool, "yes": kBool}), subs: subcommands["egress"],
 			args: func(sub string, _ int) valueKind {
 				if sub == "disallow" || sub == "rm" || sub == "remove" {
 					return kEgressHost

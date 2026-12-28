@@ -160,9 +160,7 @@ func failedServices(states []psState) []psState {
 // each service that exited with an error, and how to see the rest.
 func (a *App) explainFailure(ctx context.Context, e *engine, run *devRun) {
 	base := append([]string{}, e.Compose[1:]...)
-	for _, f := range run.files {
-		base = append(base, "-f", f)
-	}
+	base = append(base, run.composeFiles()...)
 	out, err := a.probeEnv(ctx, run.dir, e.Env, e.Compose[0], append(append([]string{}, base...), "ps", "--all", "--format", "json")...)
 	if err != nil {
 		return

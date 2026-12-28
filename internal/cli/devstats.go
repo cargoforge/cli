@@ -14,9 +14,7 @@ import (
 // [service, container name] pairs, limited to services when given.
 func (a *App) runningContainers(ctx context.Context, e *engine, run *devRun, services []string) ([][2]string, error) {
 	args := append([]string{}, e.Compose[1:]...)
-	for _, f := range run.files {
-		args = append(args, "-f", f)
-	}
+	args = append(args, run.composeFiles()...)
 	out, err := a.probeEnv(ctx, run.dir, e.Env, e.Compose[0], append(args, "ps", "--format", "json")...)
 	if err != nil {
 		return nil, fmt.Errorf("%s didn't list the app's containers: %w", e.Name, err)

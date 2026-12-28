@@ -106,6 +106,14 @@ type Endpoint struct {
 	Protocol      string `json:"protocol"`
 	Ready         bool   `json:"ready"`
 	Starting      bool   `json:"starting"`
+	// Paths and headers that go to another service (x-cargoforge.routes).
+	Routes []Route `json:"routes,omitempty"`
+}
+
+type Route struct {
+	Path    string            `json:"path"`
+	Headers map[string]string `json:"headers"`
+	To      string            `json:"to"`
 }
 
 // URL is the endpoint's public address: every endpoint is served over
@@ -268,6 +276,17 @@ type StreamOpened struct {
 	ID      string `json:"id"`
 	Token   string `json:"token"`
 	Service string `json:"service"`
+}
+
+// Failure is something that failed and can still be opened with a shell
+// (docs/shell-at-failure.md).
+type Failure struct {
+	ID        string  `json:"id"`
+	Kind      string  `json:"kind"`
+	Name      string  `json:"name"`
+	Title     string  `json:"title"`
+	Error     *string `json:"error"`
+	ExpiresAt *string `json:"expires_at"`
 }
 
 type ShellOpened struct {
