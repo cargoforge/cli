@@ -18,13 +18,13 @@ import (
 // subcommands are the words that can follow a command.
 var subcommands = map[string][]string{
 	"dev":         {"up", "down", "logs", "ps", "attach", "stats", "shell", "exec", "restart", "build", "cron", "config", "env", "runtime"},
-	"env":         {"ls", "set", "unset"},
+	"env":         {"ls", "set", "unset", "inherit"},
 	"egress":      {"status", "on", "off", "allow", "disallow"},
 	"spend-caps":  {"show", "set"},
 	"ci":          {"trust"},
-	"cron":        {"ls", "run", "logs", "show", "create", "set", "pause", "resume"},
-	"runs":        {"ls", "show"},
-	"pipeline":    {"run", "ls", "show", "logs", "cancel"},
+	"cron":        {"ls", "run", "logs", "download", "show", "create", "set", "pause", "resume"},
+	"runs":        {"ls", "show", "download"},
+	"pipeline":    {"run", "ls", "show", "logs", "download", "cancel"},
 	"backups":     {"ls", "create", "show", "download"},
 	"dead-man":    {"status", "check-in", "on", "off"},
 	"locked-page": {"show", "set", "clear"},

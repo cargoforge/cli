@@ -36,6 +36,12 @@ type Result struct {
 	Files  int
 }
 
+// Made is a file to add that isn't on the disk.
+type Made struct {
+	Path string // absolute
+	Text string
+}
+
 // Within reports whether p is root or inside it.
 func Within(root, p string) bool {
 	rel, err := filepath.Rel(root, p)
@@ -54,7 +60,10 @@ func PackFolder(dir string) (*Result, error) {
 
 // Pack writes the archive. Every path must be inside root; entries are
 // stored relative to it, with forward slashes, in a stable order.
-func Pack(root string, contexts []Context, extra []string) (*Result, error) {
+//
+// made are files that aren't on the disk; one takes the place of a real file
+// at the same path.
+func Pack(root string, contexts []Context, extra []string, made ...Made) (*Result, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -132,6 +141,14 @@ func Pack(root string, contexts []Context, extra []string) (*Result, error) {
 			}
 		}
 	}
+	texts := map[string]string{}
+	for _, m := range made {
+		if err := add(m.Path); err != nil {
+			return nil, err
+		}
+		rel, _ := filepath.Rel(root, m.Path)
+		texts[filepath.ToSlash(rel)] = m.Text
+	}
 
 	names := make([]string, 0, len(include))
 	for name := range include {
@@ -154,6 +171,17 @@ func Pack(root string, contexts []Context, extra []string) (*Result, error) {
 	gz := gzip.NewWriter(io.MultiWriter(out, digest, counter))
 	tw := tar.NewWriter(gz)
 	for _, name := range names {
+		if text, ok := texts[name]; ok {
+			header := &tar.Header{Name: name, Mode: 0o644, Size: int64(len(text)), Typeflag: tar.TypeReg}
+			if err := tw.WriteHeader(header); err != nil {
+				return fail(err)
+			}
+			if _, err := io.WriteString(tw, text); err != nil {
+				return fail(err)
+			}
+			result.Files++
+			continue
+		}
 		written, err := writeEntry(tw, root, name)
 		if err != nil {
 			return fail(err)

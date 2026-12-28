@@ -56,7 +56,7 @@ func TestCompletesCommandsAndSubcommandsWithoutTheAPI(t *testing.T) {
 		t.Errorf("last = %q", last)
 	}
 	got, _ = completeLines(t, t.TempDir(), "env", "")
-	same(t, got, "ls", "set", "unset")
+	same(t, got, "ls", "set", "unset", "inherit")
 	got, _ = completeLines(t, t.TempDir(), "deployments", "-")
 	same(t, got, "--json", "-n", "--no-progress", "-p", "--project")
 	got, _ = completeLines(t, t.TempDir(), "dev", "runtime", "")

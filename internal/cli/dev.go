@@ -50,6 +50,7 @@ const devUsage = `dev [-f compose.yml] [--engine docker|podman|nerdctl|builtin] 
 type devRun struct {
 	dir     string
 	files   []string
+	given   []string // the compose files themselves: files, without the overrides
 	plan    *compose.DevPlan
 	envPath string
 }
@@ -86,7 +87,8 @@ func (a *App) dev(ctx context.Context, args []string) error {
 		args = interspersed(args, map[string]bool{"cpus": true, "memory": true})
 	}
 	fs := a.flags(devUsage, "dev")
-	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
+	var file compose.Files
+	fs.Var(&file, "f", "the compose `file` (default: compose.yaml or docker-compose.yml here); again for one that goes on top of it")
 	engineName := fs.String("engine", os.Getenv("CARGOFORGE_ENGINE"), "docker, podman, nerdctl or builtin (default: the first one running, else the built-in runtime)")
 	fresh := fs.Bool("fresh", false, "with PROJECT: take a new backup, even if there's a copy here")
 	into := fs.String("dir", "", "with PROJECT: the folder to put the copy in (default: ./PROJECT)")
@@ -153,7 +155,7 @@ func (a *App) dev(ctx context.Context, args []string) error {
 
 	dir := a.Dir
 	if project != "" {
-		if *file != "" {
+		if len(file) > 0 {
 			return errors.New("-f doesn't go with PROJECT: the copy has its own compose file")
 		}
 		pulled, err := a.pullProject(ctx, project, *into, *fresh)
@@ -162,7 +164,7 @@ func (a *App) dev(ctx context.Context, args []string) error {
 		}
 		dir = pulled
 	}
-	run, err := a.prepareDev(ctx, dir, *file, sub == "" || sub == "up")
+	run, err := a.prepareDev(ctx, dir, file, sub == "" || sub == "up")
 	if err != nil {
 		return err
 	}
@@ -176,7 +178,7 @@ func (a *App) dev(ctx context.Context, args []string) error {
 		if sub == "shell" || sub == "exec" {
 			typed = fs.Args()[:1]
 		}
-		parsed, err := compose.Parse(run.files[0])
+		parsed, err := compose.ParseAll(run.given)
 		if err != nil {
 			return err
 		}
@@ -243,11 +245,12 @@ func (a *App) dev(ctx context.Context, args []string) error {
 
 // prepareDev finds the compose file, writes the override, and (when
 // starting) checks the project's env vars against the local env file.
-func (a *App) prepareDev(ctx context.Context, base, file string, starting bool) (*devRun, error) {
-	p, err := compose.Find(base, file)
+func (a *App) prepareDev(ctx context.Context, base string, names []string, starting bool) (*devRun, error) {
+	given, err := compose.FindAll(base, names)
 	if err != nil {
 		return nil, err
 	}
+	p := given[0]
 	pulled := fileExists(filepath.Join(filepath.Dir(p), filepath.FromSlash(pulledMarker)))
 	if pulled && starting {
 		parsed, err := compose.Parse(p)
@@ -258,8 +261,8 @@ func (a *App) prepareDev(ctx context.Context, base, file string, starting bool) 
 			return nil, err
 		}
 	}
-	run := &devRun{dir: filepath.Dir(p), files: []string{p}}
-	if file == "" {
+	run := &devRun{dir: filepath.Dir(p), files: append([]string{}, given...), given: given}
+	if len(names) == 0 {
 		for _, name := range overrideNames {
 			if o := filepath.Join(run.dir, name); fileExists(o) {
 				run.files = append(run.files, o)

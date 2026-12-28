@@ -336,25 +336,48 @@ func (a *App) followLogs(ctx context.Context, client *api.Client, project *api.P
 // env ------------------------------------------------------------------------
 
 func (a *App) env(ctx context.Context, args []string) error {
-	usage := "env ls | env set KEY=VALUE... | env set KEY < file | env unset KEY..."
+	usage := "env ls | env set KEY=VALUE... | env set KEY < file | env unset KEY... | env inherit on|off --for preview|sandbox"
 	if len(args) == 0 || asksForHelp(args) {
 		args = append([]string{"ls"}, args...)
 	}
 	fs := a.flags(usage, "env")
 	projectName := projectFlag(fs, "project name or id")
+	set := fs.String("for", "", "preview or sandbox: the variables new previews or `sandbox`es get, instead of the project's own")
 	asJSON := a.jsonFlag(fs, "print the result as JSON (names only: values are write-only)")
-	if err := fs.Parse(interspersed(args[1:], map[string]bool{"project": true, "p": true})); err != nil {
+	if err := fs.Parse(interspersed(args[1:], map[string]bool{"project": true, "p": true, "for": true})); err != nil {
 		return err
+	}
+	switch *set {
+	case "", "production", "preview", "sandbox":
+	default:
+		return usagef("--for takes preview or sandbox, not %q", *set)
+	}
+	scoped := *set == "preview" || *set == "sandbox"
+	if args[0] == "inherit" && !scoped {
+		return usagef("env inherit needs --for preview or --for sandbox")
 	}
 	client, err := a.client()
 	if err != nil {
 		return err
+	}
+	if scoped {
+		if err := requireFlag(ctx, client, "variable_sets", "`env --for`"); err != nil {
+			return err
+		}
 	}
 	project, err := a.resolveProject(ctx, client, *projectName)
 	if err != nil {
 		return err
 	}
 	base := "/projects/" + api.Escape(project.ID) + "/env-vars"
+	takesEffect := "It takes effect on the next deploy: `cargoforge up` (or `cargoforge restart`)."
+	if scoped {
+		base = "/projects/" + api.Escape(project.ID) + "/variable-sets/" + *set
+		takesEffect = "Every " + *set + " made from now on gets it."
+		if args[0] == "ls" || args[0] == "list" || args[0] == "inherit" {
+			return a.variableSet(ctx, client, base, *set, args[0], fs.Args(), *asJSON)
+		}
+	}
 	switch args[0] {
 	case "ls", "list":
 		var vars []api.EnvVar
@@ -399,7 +422,7 @@ func (a *App) env(ctx context.Context, args []string) error {
 			a.printf("Set %s.\n", key)
 			set = append(set, key)
 		}
-		a.printf("It takes effect on the next deploy: `cargoforge up` (or `cargoforge restart`).\n")
+		a.printf("%s\n", takesEffect)
 		if *asJSON {
 			return a.printJSON(map[string]any{"project": project, "set": set})
 		}
@@ -427,7 +450,7 @@ func (a *App) env(ctx context.Context, args []string) error {
 // cron -----------------------------------------------------------------------
 
 func (a *App) cron(ctx context.Context, args []string) error {
-	usage := "cron ls | cron run NAME | cron logs NAME | cron show NAME | " +
+	usage := "cron ls | cron run NAME | cron logs NAME | cron download NAME [RUN_ID] [-o FILE] | cron show NAME | " +
 		"cron create NAME --image IMAGE --schedule CRON [--command CMD] [--in-project] | " +
 		"cron set NAME [--schedule CRON] [--image IMAGE] [--command CMD]... | cron pause NAME | cron resume NAME"
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
@@ -435,6 +458,7 @@ func (a *App) cron(ctx context.Context, args []string) error {
 	}
 	fs := a.flags(usage, "cron")
 	spec := cronSpecFlags(fs)
+	out := fs.String("o", "", "with download: the `file` to save to")
 	asJSON := a.jsonFlag(fs, "with ls, show, create or set: print the result as JSON")
 	if err := fs.Parse(interspersed(args[1:], cronValueFlags)); err != nil {
 		return err
@@ -497,6 +521,20 @@ func (a *App) cron(ctx context.Context, args []string) error {
 		}
 		a.printf("Running %s...\n", job.Name)
 		return a.waitForRun(ctx, client, job, run.ID)
+	case "download":
+		job, err := find(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		runID := fs.Arg(1)
+		if runID == "" {
+			if job.LastRun == nil {
+				a.printf("%s hasn't run yet.\n", job.Name)
+				return nil
+			}
+			runID = job.LastRun.ID
+		}
+		return a.downloadArtifact(ctx, client, "/cron-jobs/"+api.Escape(job.ID)+"/runs/"+api.Escape(runID)+"/artifact", *out)
 	case "logs":
 		job, err := find(fs.Arg(0))
 		if err != nil {

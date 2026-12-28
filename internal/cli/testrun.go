@@ -55,7 +55,8 @@ var testStateText = map[string]string{
 
 func (a *App) testRun(ctx context.Context, args []string) error {
 	fs := a.flags("test [-f compose.yml | --repo [--ref BRANCH|SHA]] [--project NAME] [--service S] [--junit PATH] [--timeout 10m] [--keep 0s] [--json] -- COMMAND...", "test")
-	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
+	var file compose.Files
+	fs.Var(&file, "f", "the compose `file` (default: compose.yaml or docker-compose.yml here); again for one that goes on top of it")
 	repo := fs.Bool("repo", false, "test the project's connected GitHub repo instead of this folder's compose file")
 	ref := fs.String("ref", "", "with --repo: a branch or commit SHA (default: the connected branch)")
 	projectName := projectFlag(fs, "the project to copy (default: the folder's linked project)")
@@ -77,10 +78,14 @@ func (a *App) testRun(ctx context.Context, args []string) error {
 	if *ref != "" && !*repo {
 		return errors.New("--ref goes with --repo")
 	}
-	if *repo && *file != "" {
+	if *repo && len(file) > 0 {
 		return errors.New("use -f or --repo, not both")
 	}
 
+	client, err := a.client()
+	if err != nil {
+		return err
+	}
 	body := map[string]any{
 		"command":         command,
 		"timeout_seconds": int(timeout.Seconds()),
@@ -92,11 +97,7 @@ func (a *App) testRun(ctx context.Context, args []string) error {
 			body["ref"] = *ref
 		}
 	} else {
-		path, err := compose.Find(a.Dir, *file)
-		if err != nil {
-			return err
-		}
-		parsed, err := compose.Parse(path)
+		parsed, err := a.composeFiles(ctx, client, file)
 		if err != nil {
 			return err
 		}
@@ -119,10 +120,6 @@ func (a *App) testRun(ctx context.Context, args []string) error {
 		body["junit_path"] = *junit
 	}
 
-	client, err := a.client()
-	if err != nil {
-		return err
-	}
 	if err := requireFlag(ctx, client, "test_runs", "`cargoforge test`"); err != nil {
 		return err
 	}

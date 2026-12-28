@@ -29,14 +29,16 @@ func newKey(prefix string) string {
 }
 
 func (a *App) up(ctx context.Context, args []string) error {
-	fs := a.flags("up [-f compose.yml] [--project NAME] [--region ID] [--stateless] [--ttl 30m] [--detach] [--yes] [--json]", "up")
-	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
+	fs := a.flags("up [-f compose.yml | --template KEY] [--project NAME] [--region ID] [--stateless] [--ttl 30m] [--detach] [--yes] [--json]", "up")
+	var file compose.Files
+	fs.Var(&file, "f", "the compose `file` (default: compose.yaml or docker-compose.yml here); again for one that goes on top of it")
 	projectName := projectFlag(fs, "project name or id (default: the one this folder is linked to)")
 	detach := fs.Bool("detach", false, "don't wait for the deployment to finish")
 	yes := fs.Bool("yes", false, "create the project without asking, if this folder has none")
 	region := fs.String("region", "", "when this creates the project: the region to run in (see `cargoforge regions`)")
 	stateless := fs.Bool("stateless", false, "when this creates the project: make it stateless (no volumes, nothing kept, free while asleep)")
 	ttlFlag := fs.String("ttl", "", "deploy to a sandbox that deletes itself this long from now, like 30m (up to 1h); again extends it")
+	template := fs.String("template", "", "make a new project from a template, like wordpress, instead of a compose file (see `cargoforge templates`)")
 	a.jsonFlag(fs, "print the project, the deployment and its addresses as JSON (progress goes to stderr)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -58,21 +60,25 @@ func (a *App) up(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-
-	path, err := compose.Find(a.Dir, *file)
-	if err != nil {
-		return err
+	if *template != "" {
+		if len(file) > 0 {
+			return errors.New("--template can't be combined with -f: the template is the compose file")
+		}
+		return a.upTemplate(ctx, client, templateUp{
+			template: *template, name: *projectName, region: *region, ttl: ttl, stateless: *stateless, detach: *detach,
+		})
 	}
-	parsed, err := compose.Parse(path)
+
+	parsed, err := a.composeFiles(ctx, client, file)
 	if err != nil {
 		return err
 	}
 
 	var project *api.Project
 	if ttl > 0 {
-		project, err = a.sandboxForUp(ctx, client, *projectName, filepath.Dir(path), ttl)
+		project, err = a.sandboxForUp(ctx, client, *projectName, projectDir(a.Dir, file), ttl)
 	} else {
-		project, err = a.projectForUp(ctx, client, *projectName, filepath.Dir(path), *region, *stateless, *yes)
+		project, err = a.projectForUp(ctx, client, *projectName, projectDir(a.Dir, file), *region, *stateless, *yes)
 	}
 	if err != nil {
 		return err
@@ -104,6 +110,35 @@ func (a *App) up(ctx context.Context, args []string) error {
 	err = a.waitAndReport(ctx, client, project, deployment.ID)
 	a.sandboxHint(project)
 	return err
+}
+
+// composeFiles is the folder's compose file, or the -f ones: several are one
+// deploy, each on top of the ones before it (compose/several.go).
+func (a *App) composeFiles(ctx context.Context, client *api.Client, names []string) (*compose.File, error) {
+	if len(names) > 1 {
+		if err := requireFlag(ctx, client, "compose_file_overrides", "giving -f more than once"); err != nil {
+			return nil, err
+		}
+	}
+	paths, err := compose.FindAll(a.Dir, names)
+	if err != nil {
+		return nil, err
+	}
+	return compose.ParseAll(paths)
+}
+
+// projectDir is the folder a new project is named after: the (first)
+// compose file's.
+func projectDir(dir string, names []string) string {
+	first := ""
+	if len(names) > 0 {
+		first = names[0]
+	}
+	p, err := compose.Find(dir, first)
+	if err != nil {
+		return dir
+	}
+	return filepath.Dir(p)
 }
 
 // sandboxHint is what to do next with a sandbox `up --ttl` deployed.
@@ -248,6 +283,11 @@ func (a *App) deployBuild(ctx context.Context, client *api.Client, project *api.
 	}
 	composeAbs, _ := filepath.Abs(parsed.Path)
 	extra := []string{composeAbs}
+	var made []archive.Made
+	if parsed.Generated {
+		extra = nil
+		made = append(made, archive.Made{Path: composeAbs, Text: parsed.Text})
+	}
 	for _, ref := range parsed.Referenced {
 		extra = append(extra, filepath.Join(filepath.Dir(composeAbs), filepath.FromSlash(ref.Path)))
 	}
@@ -257,7 +297,7 @@ func (a *App) deployBuild(ctx context.Context, client *api.Client, project *api.
 	}
 	a.printf("Packing the build context for %s...\n", strings.Join(names, ", "))
 	done := a.waiting("Packing")
-	packed, err := archive.Pack(root, contexts, extra)
+	packed, err := archive.Pack(root, contexts, extra, made...)
 	done()
 	if err != nil {
 		return err

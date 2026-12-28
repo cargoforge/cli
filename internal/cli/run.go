@@ -27,16 +27,23 @@ type oneOffRun struct {
 	FinishedAt *time.Time `json:"finished_at"`
 	CostMicros *int64     `json:"cost_micros"`
 	CreatedAt  time.Time  `json:"created_at"`
-	Logs       *string    `json:"logs,omitempty"`
+	// The files it kept (artifact.go), or why there are none.
+	Artifacts     []string     `json:"artifacts,omitempty"`
+	Artifact      *runArtifact `json:"artifact,omitempty"`
+	ArtifactError *string      `json:"artifact_error,omitempty"`
+	Logs          *string      `json:"logs,omitempty"`
 }
 
 func (a *App) runOneOff(ctx context.Context, args []string) error {
-	usage := "run [--project NAME] [--timeout 10m] [--detach] [--json] SERVICE [COMMAND...]"
+	usage := "run [--project NAME] [--timeout 10m] [--artifact PATH]... [-o FILE] [--detach] [--json] SERVICE [COMMAND...]"
 	fs := a.flags(usage, "run")
 	projectName := projectFlag(fs, "project name or id")
 	timeout := fs.Duration("timeout", 0, "stop the command after this long (10s to 1h; default 10m)")
 	detach := fs.Bool("detach", false, "start it and print its id without waiting")
 	fs.BoolVar(detach, "d", false, "same as --detach")
+	var artifacts pathList
+	fs.Var(&artifacts, "artifact", artifactUsage)
+	out := fs.String("o", "", "with --artifact: also download the files to this `file` once it's done")
 	a.jsonFlag(fs, "print the run, with its output and exit code, as JSON")
 	// Flags go before SERVICE, so the command's own flags (rake -T) are its.
 	if err := fs.Parse(args); err != nil {
@@ -63,11 +70,22 @@ func (a *App) runOneOff(ctx context.Context, args []string) error {
 	if err := requireFlag(ctx, client, oneOffFlag, "`run`"); err != nil {
 		return err
 	}
+	if *out != "" && (len(artifacts) == 0 || *detach) {
+		return usagef("-o goes with --artifact, and not with --detach")
+	}
+	if len(artifacts) > 0 {
+		if err := requireFlag(ctx, client, artifactsFlag, "`--artifact`"); err != nil {
+			return err
+		}
+	}
 	project, err := a.resolveProject(ctx, client, *projectName)
 	if err != nil {
 		return err
 	}
 	body := map[string]any{"service": service}
+	if len(artifacts) > 0 {
+		body["artifacts"] = artifacts
+	}
 	if len(command) > 0 {
 		body["command"] = command
 	}
@@ -100,7 +118,23 @@ func (a *App) runOneOff(ctx context.Context, args []string) error {
 		run = next
 	}
 	done()
-	return a.showOneOff(&run)
+	outcome := a.showOneOff(&run)
+	switch {
+	case run.ArtifactError != nil && *run.ArtifactError != "":
+		fmt.Fprintf(a.Err, "No files were kept: %s\n", *run.ArtifactError)
+	case run.Artifact == nil:
+	case *out != "":
+		asJSON := a.json
+		a.json = false // the run itself was the JSON
+		err := a.downloadArtifact(ctx, client, base+"/"+api.Escape(run.ID)+"/artifact", *out)
+		a.json = asJSON
+		if err != nil && outcome == nil {
+			return err
+		}
+	case !a.json:
+		fmt.Fprintf(a.Err, "Kept %s. `cargoforge runs download %s` saves it here.\n", humanBytes(run.Artifact.Bytes), run.ID)
+	}
+	return outcome
 }
 
 // showOneOff prints a finished run's output and ends with its exit code.
@@ -145,14 +179,15 @@ func (a *App) showOneOff(run *oneOffRun) error {
 }
 
 func (a *App) runs(ctx context.Context, args []string) error {
-	usage := "runs [ls] [--json] | runs show RUN_ID"
+	usage := "runs [ls] [--json] | runs show RUN_ID | runs download RUN_ID [-o FILE]"
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		args = append([]string{"ls"}, args...)
 	}
 	fs := a.flags(usage, "runs")
 	projectName := projectFlag(fs, "project name or id")
 	asJSON := a.jsonFlag(fs, "print the runs as JSON")
-	if err := fs.Parse(interspersed(args[1:], map[string]bool{"project": true, "p": true})); err != nil {
+	out := fs.String("o", "", "with download: the `file` to save to")
+	if err := fs.Parse(interspersed(args[1:], map[string]bool{"project": true, "p": true, "o": true})); err != nil {
 		return err
 	}
 	client, err := a.client()
@@ -192,6 +227,11 @@ func (a *App) runs(ctx context.Context, args []string) error {
 			a.printf("%s  %s  %-10s %s  %s\n", run.ID, run.CreatedAt.Local().Format("2006-01-02 15:04"), run.Service, command, status)
 		}
 		return nil
+	case "download":
+		if fs.NArg() != 1 {
+			return errors.New("usage: cargoforge runs download RUN_ID [-o FILE]")
+		}
+		return a.downloadArtifact(ctx, client, base+"/"+api.Escape(fs.Arg(0))+"/artifact", *out)
 	case "show":
 		if fs.NArg() != 1 {
 			return errors.New("usage: cargoforge runs show RUN_ID")

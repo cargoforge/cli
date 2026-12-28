@@ -35,6 +35,7 @@ var cronManaging = map[string]bool{"show": true, "create": true, "set": true, "p
 var cronValueFlags = map[string]bool{
 	"image": true, "schedule": true, "command": true, "timezone": true, "cpu": true,
 	"memory": true, "timeout": true, "env": true, "project": true, "p": true, "region": true,
+	"artifact": true, "o": true,
 }
 
 type cronSpec struct {
@@ -48,6 +49,7 @@ type cronSpec struct {
 	timeout   *time.Duration
 	env       *envList
 	inProject *bool
+	artifacts pathList
 	project   *string
 	region    *string
 }
@@ -79,6 +81,7 @@ func cronSpecFlags(fs *flag.FlagSet) *cronSpec {
 	c.memoryMB = fs.Int("memory", 0, "with create or set: memory per run in MB (default 512)")
 	c.timeout = fs.Duration("timeout", 0, "with create or set: stop a run after this long (default 30m)")
 	fs.Var(c.env, "env", "with create or set: KEY=VALUE, repeatable; set replaces all of them")
+	fs.Var(&c.artifacts, "artifact", "with create or set: "+artifactUsage+`; set --artifact "" keeps none`)
 	c.inProject = fs.Bool("in-project", false, "with create: run inside the linked project (or --project), on its network with its variables")
 	c.project = projectFlag(fs, "with create --in-project: project name or id")
 	c.region = fs.String("region", "", "with create: the region a job on its own runs in")
@@ -121,6 +124,15 @@ func (c *cronSpec) changes() map[string]any {
 	}
 	if c.given("env") {
 		out["environment"] = c.env.values
+	}
+	if c.given("artifact") {
+		kept := []string{}
+		for _, path := range c.artifacts {
+			if path != "" {
+				kept = append(kept, path)
+			}
+		}
+		out["artifacts"] = kept
 	}
 	return out
 }

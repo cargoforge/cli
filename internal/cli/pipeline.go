@@ -33,7 +33,9 @@ type pipelineStep struct {
 	ExitCode      *int     `json:"exit_code"`
 	Error         *string  `json:"error"`
 	OutputBytes   *int64   `json:"output_bytes"`
-	CostMicros    *int64   `json:"cost_micros"`
+	// Until when its outputs can be downloaded.
+	OutputExpiresAt *time.Time `json:"output_expires_at"`
+	CostMicros      *int64     `json:"cost_micros"`
 	// Served from the cache (flag pipeline_step_cache): where from, and
 	// what it saved.
 	CachedFrom  *pipelineCachedFrom `json:"cached_from"`
@@ -65,7 +67,7 @@ type pipelineWait struct {
 }
 
 func (a *App) pipeline(ctx context.Context, args []string) error {
-	usage := "pipeline run [-f pipeline.yml] [--no-files] [--detach] [--json] | pipeline ls | pipeline show ID | pipeline logs ID STEP | pipeline cancel ID"
+	usage := "pipeline run [-f pipeline.yml] [--no-files] [--detach] [--json] | pipeline ls | pipeline show ID | pipeline logs ID STEP | pipeline download ID STEP [-o FILE] | pipeline cancel ID"
 	if asksForHelp(args) {
 		args = append([]string{"run"}, args...)
 	}
@@ -77,13 +79,14 @@ func (a *App) pipeline(ctx context.Context, args []string) error {
 	projectName := projectFlag(fs, "project name or id")
 	file := fs.String("f", "", "the pipeline file (default: cargoforge-pipeline.yml or pipeline.yml here)")
 	noFiles := fs.Bool("no-files", false, "start the steps with an empty /workspace instead of this folder's files")
+	out := fs.String("o", "", "with download: the `file` to save to")
 	detach := fs.Bool("detach", false, "start it and print its id, without waiting")
 	asJSON := a.jsonFlag(fs, "print the pipeline as JSON")
-	if err := fs.Parse(interspersed(args[1:], map[string]bool{"project": true, "p": true, "f": true})); err != nil {
+	if err := fs.Parse(interspersed(args[1:], map[string]bool{"project": true, "p": true, "f": true, "o": true})); err != nil {
 		return err
 	}
 	switch sub {
-	case "run", "ls", "list", "show", "logs", "cancel":
+	case "run", "ls", "list", "show", "logs", "download", "cancel":
 	default:
 		return fmt.Errorf("unknown pipeline command %q; usage: cargoforge %s", sub, usage)
 	}
@@ -120,6 +123,12 @@ func (a *App) pipeline(ctx context.Context, args []string) error {
 				run.State, len(run.Steps), dollarsFromMicros(run.CostMicros))
 		}
 		return nil
+	case "download":
+		if fs.NArg() != 2 {
+			return errors.New("usage: cargoforge pipeline download ID STEP [-o FILE]")
+		}
+		path := base + "/" + api.Escape(fs.Arg(0)) + "/steps/" + api.Escape(fs.Arg(1)) + "/outputs"
+		return a.downloadArtifact(ctx, client, path, *out)
 	case "show", "cancel":
 		if fs.NArg() != 1 {
 			return fmt.Errorf("usage: cargoforge pipeline %s ID", sub)
@@ -323,6 +332,9 @@ func (a *App) printPipeline(run pipelineRun) {
 		}
 		if len(step.Needs) > 0 {
 			line += "  [needs " + strings.Join(step.Needs, ", ") + "]"
+		}
+		if step.OutputExpiresAt != nil && step.OutputBytes != nil {
+			line += fmt.Sprintf("  [%s of outputs until %s]", humanBytes(*step.OutputBytes), step.OutputExpiresAt.Local().Format("2 Jan 15:04"))
 		}
 		a.printf("%s\n", line)
 	}

@@ -99,15 +99,16 @@ func completionSpecs() map[string]cmdSpec {
 
 func commandSpecs() map[string]cmdSpec {
 	return map[string]cmdSpec{
-		"login":    {flags: map[string]valueKind{"api-url": kFree, "no-browser": kBool}},
-		"whoami":   {flags: map[string]valueKind{"json": kBool}},
-		"version":  {flags: map[string]valueKind{"json": kBool}},
-		"up":       {flags: projectFlags(map[string]valueKind{"f": kFile, "detach": kBool, "json": kBool, "yes": kBool, "ttl": kTTL, "region": kFree, "stateless": kBool})},
-		"validate": {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
-		"plan":     {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
-		"status":   {flags: projectFlags(map[string]valueKind{"json": kBool})},
-		"logs":     {flags: projectFlags(map[string]valueKind{"f": kBool, "tail": kFree, "json": kBool}), args: first(kService)},
-		"shell":    {flags: projectFlags(map[string]valueKind{"root": kBool}), args: first(kService)},
+		"login":     {flags: map[string]valueKind{"api-url": kFree, "no-browser": kBool}},
+		"whoami":    {flags: map[string]valueKind{"json": kBool}},
+		"version":   {flags: map[string]valueKind{"json": kBool}},
+		"up":        {flags: projectFlags(map[string]valueKind{"f": kFile, "detach": kBool, "json": kBool, "yes": kBool, "ttl": kTTL, "region": kFree, "stateless": kBool, "template": kFree})},
+		"templates": {flags: map[string]valueKind{"json": kBool}},
+		"validate":  {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
+		"plan":      {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
+		"status":    {flags: projectFlags(map[string]valueKind{"json": kBool})},
+		"logs":      {flags: projectFlags(map[string]valueKind{"f": kBool, "tail": kFree, "json": kBool}), args: first(kService)},
+		"shell":     {flags: projectFlags(map[string]valueKind{"root": kBool}), args: first(kService)},
 		"exec": {flags: projectFlags(map[string]valueKind{"timeout": kFree, "json": kBool}), args: func(_ string, n int) valueKind {
 			if n == 0 {
 				return kService
@@ -142,7 +143,7 @@ func commandSpecs() map[string]cmdSpec {
 			"junit": kFree, "timeout": kFree, "keep": kFree, "json": kBool})},
 		"ci": {flags: projectFlags(map[string]valueKind{"github": kFree, "gitlab": kFree, "ref": kFree, "environment": kFree,
 			"json": kBool}), subs: []string{"trust"}},
-		"env": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["env"],
+		"env": {flags: projectFlags(map[string]valueKind{"json": kBool, "for": kFree}), subs: subcommands["env"],
 			args: func(sub string, _ int) valueKind {
 				if sub == "set" || sub == "unset" || sub == "rm" {
 					return kEnvKey
@@ -162,20 +163,21 @@ func commandSpecs() map[string]cmdSpec {
 		"cron": {flags: projectFlags(map[string]valueKind{
 			"json": kBool, "image": kFree, "schedule": kFree, "command": kFree, "timezone": kFree,
 			"cpu": kFree, "memory": kFree, "timeout": kFree, "env": kFree, "in-project": kBool, "region": kFree,
+			"artifact": kFree, "o": kFile,
 		}), subs: subcommands["cron"], args: func(sub string, n int) valueKind {
 			if sub != "ls" && sub != "list" && sub != "create" && n == 0 {
 				return kCronJob
 			}
 			return kNone
 		}},
-		"run": {flags: projectFlags(map[string]valueKind{"timeout": kFree, "detach": kBool, "d": kBool, "json": kBool}), args: func(_ string, n int) valueKind {
+		"run": {flags: projectFlags(map[string]valueKind{"timeout": kFree, "artifact": kFree, "o": kFile, "detach": kBool, "d": kBool, "json": kBool}), args: func(_ string, n int) valueKind {
 			if n == 0 {
 				return kService
 			}
 			return kFile // the command and its arguments
 		}},
-		"runs": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["runs"]},
-		"pipeline": {flags: projectFlags(map[string]valueKind{"json": kBool, "f": kFile, "no-files": kBool, "detach": kBool}),
+		"runs": {flags: projectFlags(map[string]valueKind{"json": kBool, "o": kFile}), subs: subcommands["runs"]},
+		"pipeline": {flags: projectFlags(map[string]valueKind{"json": kBool, "f": kFile, "o": kFile, "no-files": kBool, "detach": kBool}),
 			subs: subcommands["pipeline"]},
 		"dead-man": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["dead-man"]},
 		"locked-page": {flags: projectFlags(map[string]valueKind{"json": kBool, "title": kFree, "message": kFree, "message-file": kFile, "link": kFree}),

@@ -126,6 +126,7 @@ func commands() []command {
 		{"fork", "Copy a project into a new one, with its data (the original keeps running)", (*App).fork},
 		{"snapshot", "Freeze a project, then fork several sandboxes from it at once", (*App).snapshot},
 		{"projects", "List your projects", (*App).projects},
+		{"templates", "Find an app to deploy with up --template", (*App).templates},
 		{"regions", "List the regions a new project can run in", (*App).regions},
 		{"servers", "Your team's dedicated servers (Fleet), read-only", (*App).servers},
 		{"support", "Open a support ticket, or read and answer yours", (*App).support},

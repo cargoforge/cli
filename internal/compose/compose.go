@@ -65,7 +65,21 @@ type File struct {
 	Builds   []Build
 	// Referenced files, relative to the compose file's folder as written.
 	Referenced []Reference
+	// Generated: there's no file at Path, Text is made up from several
+	// (several.go).
+	Generated bool
+	name      string
 }
+
+// Name is the file's name for people: both, when it's several.
+func (f *File) Name() string {
+	if f.name != "" {
+		return f.name
+	}
+	return filepath.Base(f.Path)
+}
+
+var errNoServices = errors.New("no services")
 
 // Reference is a file the compose file names.
 type Reference struct {
@@ -96,12 +110,16 @@ func Parse(p string) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parse(p, data)
+}
+
+func parse(p string, data []byte) (*File, error) {
 	var raw rawFile
 	if err := yaml.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("%s isn't valid YAML: %w", filepath.Base(p), err)
 	}
 	if len(raw.Services) == 0 && raw.Include.Kind == 0 {
-		return nil, fmt.Errorf("%s has no services", filepath.Base(p))
+		return nil, fmt.Errorf("%s has %w", filepath.Base(p), errNoServices)
 	}
 	f := &File{Path: p, Text: string(data)}
 	w := &walker{dir: filepath.Dir(p), loaded: map[string]*rawFile{filepath.ToSlash(filepath.Base(p)): &raw}}
@@ -222,7 +240,7 @@ func (f *File) ReadReferenced() (map[string]string, error) {
 		data, err := os.ReadFile(filepath.Join(f.Dir(), filepath.FromSlash(rel)))
 		if errors.Is(err, os.ErrNotExist) {
 			if ref.Required {
-				return nil, fmt.Errorf("%s names %s, which doesn't exist", filepath.Base(f.Path), ref.Path)
+				return nil, fmt.Errorf("%s names %s, which doesn't exist", f.Name(), ref.Path)
 			}
 			continue
 		}

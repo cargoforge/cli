@@ -185,7 +185,8 @@ type planResponse struct {
 
 func (a *App) plan(ctx context.Context, args []string) error {
 	fs := a.flags("plan [-f compose.yml] [--project NAME] [--json]", "plan")
-	file := fs.String("f", "", "the compose file (default: compose.yaml or docker-compose.yml here)")
+	var file compose.Files
+	fs.Var(&file, "f", "the compose `file` (default: compose.yaml or docker-compose.yml here); again for one that goes on top of it")
 	projectName := projectFlag(fs, "project name or id (default: the one this folder is linked to)")
 	asJSON := a.jsonFlag(fs, "print the plan as JSON")
 	if err := fs.Parse(args); err != nil {
@@ -198,11 +199,7 @@ func (a *App) plan(ctx context.Context, args []string) error {
 	if err := requireFlag(ctx, client, planFlag, "`cargoforge plan`"); err != nil {
 		return err
 	}
-	path, err := compose.Find(a.Dir, *file)
-	if err != nil {
-		return err
-	}
-	parsed, err := compose.Parse(path)
+	parsed, err := a.composeFiles(ctx, client, file)
 	if err != nil {
 		return err
 	}
@@ -222,7 +219,7 @@ func (a *App) plan(ctx context.Context, args []string) error {
 	if err := client.Post(ctx, "/projects/"+api.Escape(project.ID)+"/deployments/validate", body, &check); err != nil {
 		return err
 	}
-	name := parsed.Path[len(parsed.Dir())+1:]
+	name := parsed.Name()
 	if *asJSON {
 		var invalid error
 		if !check.Valid {
