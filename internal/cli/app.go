@@ -100,6 +100,8 @@ func commands() []command {
 		{"egress", "Show or change where the project's containers may connect to", (*App).egress},
 		{"costs", "What the project cost: per version, run, preview and branch", (*App).costs},
 		{"spend-caps", "Show or set caps per project, preview, branch and run", (*App).spendCaps},
+		{"scan-gate", "Block deploys whose images have known vulnerabilities, from a severity up", (*App).scanGate},
+		{"preview-data", "Give new pull request previews a masked copy of the data, or a seed command", (*App).previewData},
 		{"cron", "List, run or read cron jobs", (*App).cron},
 		{"run", "Run a service once with a command, like a migration, and exit with its code", (*App).runOneOff},
 		{"runs", "List one-off runs, or show one's output", (*App).runs},

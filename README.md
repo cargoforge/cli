@@ -16,7 +16,9 @@ first time), waits until it's running, and prints its public addresses.
 | --- | --- |
 | `login` / `logout` / `whoami` | Sign in by approving a code in the dashboard (works over SSH) |
 | `up [-f file] [--detach]` | Deploy, and wait for it |
-| `validate [-f file]` | Check the compose file without deploying (exits 1 if it wouldn't deploy) |
+| `validate [-f file] [--scan]` | Check the compose file without deploying (exits 1 if it wouldn't deploy); `--scan` lists each image's known vulnerabilities |
+| `scan-gate [set critical\|high\|medium\|off]` | Block deploys whose images have known vulnerabilities, from a severity up |
+| `preview-data [set \| refresh]` | Give new pull request previews a masked copy of the project's data (`--copy`, `--mask`), or a seed command (`--seed`) |
 | `dev [--detach]` / `dev down` / `dev cron NAME` | Run it on this machine, as on CargoForge, with your Docker or Podman or a built-in runtime |
 | `dev logs [service] [-f]` / `dev ps` | The local app's logs (exited services too) and states, with any engine |
 | `dev attach` | Back to a running local app's logs and file watching, after detaching |

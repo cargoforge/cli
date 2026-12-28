@@ -533,6 +533,8 @@ func describe(d api.Deployment) string {
 		return "copying the data"
 	case d.DataLoad != nil && *d.DataLoad == "loading":
 		return "loading the data into its volumes"
+	case d.ScanGate != nil && d.ScanGate.State == "waiting" && d.ActualState == "unknown":
+		return "waiting for its images to be built and scanned for vulnerabilities"
 	case d.ActualState == "unknown" || d.ActualState == "":
 		return "waiting for its server (building first, if it builds)"
 	default:

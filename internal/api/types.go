@@ -37,6 +37,9 @@ type Deployment struct {
 	// DataLoad is where a fork's or a moved app's data is, before its first
 	// start (docs/data-loads.md): waiting, ready, loading, done or failed.
 	DataLoad *string `json:"data_load,omitempty"`
+	// ScanGate is set in a project that blocks vulnerable images
+	// (docs/scan-gate.md): State is waiting, passed or blocked.
+	ScanGate *ScanGate `json:"scan_gate,omitempty"`
 	// ImagePathNotices names paths an image keeps data in that no volume
 	// covers, so it isn't kept (docs/stateless.md). Empty while the
 	// image_volume_notice flag is off.
@@ -123,6 +126,39 @@ type Validation struct {
 	// validate_all_problems flag is off, and on an older server.
 	Problems []ComposeProblem `json:"problems,omitempty"`
 	Estimate *ComposeEstimate `json:"estimate,omitempty"`
+	// Each image's known vulnerabilities. Nil while the server's scan_gate
+	// flag is off, and on an older server.
+	ImageScans []ImageScan `json:"image_scans,omitempty"`
+}
+
+// ImageScan is one service's image, scanned for known vulnerabilities.
+type ImageScan struct {
+	Service string  `json:"service"`
+	Image   string  `json:"image"`
+	Scope   string  `json:"scope"`
+	State   string  `json:"state"` // scanned, pending or unscanned
+	Reason  *string `json:"reason"`
+	// Fixable ones per severity, and "unfixed".
+	Counts          map[string]int       `json:"counts"`
+	Vulnerabilities []ImageVulnerability `json:"vulnerabilities"`
+	ScannedAt       *time.Time           `json:"scanned_at"`
+}
+
+type ImageVulnerability struct {
+	ID        string  `json:"id"`
+	Severity  string  `json:"severity"`
+	Score     float64 `json:"score"`
+	Summary   string  `json:"summary"`
+	Package   string  `json:"package"`
+	Installed string  `json:"installed"`
+	Fixed     string  `json:"fixed"`
+}
+
+// ScanGate is whether a version's images may run in its project.
+type ScanGate struct {
+	State  string  `json:"state"`
+	Block  string  `json:"block"`
+	Notice *string `json:"notice"`
 }
 
 // ComposeProblem is one problem validate found: Path is dotted

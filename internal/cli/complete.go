@@ -104,7 +104,7 @@ func commandSpecs() map[string]cmdSpec {
 		"version":   {flags: map[string]valueKind{"json": kBool}},
 		"up":        {flags: projectFlags(map[string]valueKind{"f": kFile, "detach": kBool, "json": kBool, "yes": kBool, "ttl": kTTL, "region": kFree, "stateless": kBool, "template": kFree})},
 		"templates": {flags: map[string]valueKind{"json": kBool}},
-		"validate":  {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
+		"validate":  {flags: projectFlags(map[string]valueKind{"f": kFile, "scan": kBool, "json": kBool})},
 		"plan":      {flags: projectFlags(map[string]valueKind{"f": kFile, "json": kBool})},
 		"status":    {flags: projectFlags(map[string]valueKind{"json": kBool})},
 		"logs":      {flags: projectFlags(map[string]valueKind{"f": kBool, "tail": kFree, "json": kBool}), args: first(kService)},
@@ -153,6 +153,9 @@ func commandSpecs() map[string]cmdSpec {
 		"costs": {flags: projectFlags(map[string]valueKind{"json": kBool})},
 		"spend-caps": {flags: projectFlags(map[string]valueKind{"json": kBool, "cap": kFree, "preview": kFree, "branch": kFree, "run": kFree}),
 			subs: subcommands["spend-caps"]},
+		"scan-gate": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["scan-gate"]},
+		"preview-data": {flags: projectFlags(map[string]valueKind{"json": kBool, "copy": kOnOff, "mask": kFree,
+			"seed": kFree, "max-age": kFree, "wait": kBool}), subs: subcommands["preview-data"]},
 		"egress": {flags: projectFlags(map[string]valueKind{"json": kBool}), subs: subcommands["egress"],
 			args: func(sub string, _ int) valueKind {
 				if sub == "disallow" || sub == "rm" || sub == "remove" {
