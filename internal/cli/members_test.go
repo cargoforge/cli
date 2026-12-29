@@ -54,6 +54,10 @@ func TestEvents(t *testing.T) {
 	query := ""
 	f.on("GET /activity/export", func(w http.ResponseWriter, r *http.Request) {
 		query = r.URL.RawQuery
+		if r.Header.Get("Authorization") != "Bearer tok.secret" {
+			writeJSON(w, 401, map[string]any{"detail": "Could not validate credentials."})
+			return
+		}
 		w.Header().Set("X-More-Before", "2026-12-01T00:00:00+00:00")
 		if r.URL.Query().Get("format") == "csv" {
 			_, _ = io.WriteString(w, "occurred_at,label\r\n")

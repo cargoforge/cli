@@ -179,6 +179,12 @@ func (c *Client) Stream(ctx context.Context, path string) (*http.Response, error
 	}
 	req.Header.Set("User-Agent", UserAgent())
 	req.Header.Set("Accept", "text/event-stream")
+	// The key, as Do sends it: /activity/export and a deployment's /sbom
+	// need it. /log-streams signs in with its own token in the query and
+	// ignores this; Go drops it on a redirect to another host.
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
 	resp, err := (&http.Client{Transport: Transport, CheckRedirect: checkRedirect}).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't reach %s: %w", c.BaseURL, err)

@@ -46,3 +46,21 @@ func TestARefusedKeySaysTheClientsHintInstead(t *testing.T) {
 		}
 	}
 }
+
+// Stream sends the key, as Do does: `cargoforge events` went out without it
+// and every export was refused 401 (platform QA run 92bd5c).
+func TestStreamSendsTheKey(t *testing.T) {
+	got := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Authorization")
+	}))
+	t.Cleanup(srv.Close)
+	resp, err := New(srv.URL, "k").Stream(context.Background(), "/activity/export")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got != "Bearer k" {
+		t.Errorf("sent Authorization %q", got)
+	}
+}
