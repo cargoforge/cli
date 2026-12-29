@@ -50,6 +50,8 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		h(w, r)
 	}))
 	t.Cleanup(f.srv.Close)
+	// Every start of `dev` in a linked folder asks (dev_parity.go).
+	f.json("POST /projects/"+projectID+"/dev-parity", 403, map[string]any{"detail": map[string]any{"message": "rolling out", "code": "feature_disabled"}})
 	return f
 }
 
@@ -87,6 +89,11 @@ type run struct {
 // config says otherwise.
 func testApp(t *testing.T, dir string, input string, args ...string) *run {
 	t.Helper()
+	return testAppContext(t, context.Background(), dir, input, args...)
+}
+
+func testAppContext(t *testing.T, ctx context.Context, dir string, input string, args ...string) *run {
+	t.Helper()
 	r := &run{}
 	app := &App{
 		Out: &r.out, Err: &r.err, In: strings.NewReader(input),
@@ -95,7 +102,7 @@ func testApp(t *testing.T, dir string, input string, args ...string) *run {
 		Sleep:        func(context.Context, time.Duration) error { return nil },
 		PollInterval: time.Millisecond,
 	}
-	r.code = app.Run(context.Background(), args)
+	r.code = app.Run(ctx, args)
 	return r
 }
 

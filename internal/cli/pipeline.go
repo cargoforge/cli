@@ -40,8 +40,15 @@ type pipelineStep struct {
 	// what it saved.
 	CachedFrom  *pipelineCachedFrom `json:"cached_from"`
 	SavedMicros *int64              `json:"saved_micros"`
-	StartedAt   *time.Time          `json:"started_at"`
-	FinishedAt  *time.Time          `json:"finished_at"`
+	// A step that builds an image (flag multi_arch_builds).
+	Platforms []string `json:"platforms"`
+	Pushes    []string `json:"pushes"`
+	// A step for a machine of the customer's (flag self_hosted_runners), and
+	// the one that took it.
+	RunsOn     *string    `json:"runs_on"`
+	Runner     *string    `json:"runner"`
+	StartedAt  *time.Time `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at"`
 }
 
 type pipelineCachedFrom struct {
@@ -316,6 +323,13 @@ func stepStatus(step pipelineStep) string {
 	}
 	if step.StartedAt != nil && step.FinishedAt != nil {
 		text += fmt.Sprintf(", %s", step.FinishedAt.Sub(*step.StartedAt).Round(time.Second))
+	}
+	if step.Runner != nil {
+		text += ", on your runner " + *step.Runner
+	}
+	if step.State == "passed" && len(step.Pushes) > 0 {
+		text += fmt.Sprintf(", pushed %s for %s", strings.Join(step.Pushes, " and "),
+			strings.Join(step.Platforms, " and "))
 	}
 	return text
 }

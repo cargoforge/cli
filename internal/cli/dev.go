@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ const devDir = ".cargoforge/dev"
 var overrideNames = []string{"compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml"}
 
 const devUsage = `dev [-f compose.yml] [--engine docker|podman|nerdctl|builtin] [--detach] [--no-watch]
+       cargoforge dev --remote [--project NAME] [--no-watch] [--no-logs]   in a sandbox on CargoForge, syncing changed files
        cargoforge dev PROJECT [--fresh] [--dir DIR]   run a copy of a project that's on CargoForge
        cargoforge dev logs [SERVICE...] [-f] [--tail N]   what the local services printed
        cargoforge dev ps                   each local service's state and exit code
@@ -119,8 +121,24 @@ func (a *App) dev(ctx context.Context, args []string) error {
 	noStream := fs.Bool("no-stream", false, "with stats: print the numbers once and exit")
 	vmCPUs := fs.String("cpus", "", "with runtime resize: the VM's CPUs")
 	vmMemory := fs.String("memory", "", "with runtime resize: the VM's memory in GiB (like 3, 2.5 or 3072M)")
+	openOutbound := fs.Bool("open-outbound", false, "don't apply the project's outbound rules here")
+	remote := fs.Bool("remote", false, "run it in a sandbox on CargoForge, and copy changed files into it (develop.watch in the compose file)")
+	remoteProject := fs.String("project", "", "with --remote: a sandbox's name or id (default: this folder's, or a new one)")
+	noLogs := fs.Bool("no-logs", false, "with --remote: don't show the services' output")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *remote {
+		if sub != "" && sub != "up" || project != "" || fs.NArg() > 0 {
+			return errors.New("--remote goes with plain `cargoforge dev`")
+		}
+		if *detach || *engineName != "" && *engineName != os.Getenv("CARGOFORGE_ENGINE") {
+			return errors.New("--detach and --engine don't go with --remote (`cargoforge up --ttl 1h` deploys to a sandbox and returns)")
+		}
+		return a.devRemote(ctx, file, *remoteProject, !*noWatch, !*noLogs)
+	}
+	if *remoteProject != "" || *noLogs {
+		return errors.New("--project and --no-logs go with --remote")
 	}
 	switch sub {
 	case "logs":
@@ -179,7 +197,7 @@ func (a *App) dev(ctx context.Context, args []string) error {
 		}
 		dir = pulled
 	}
-	run, err := a.prepareDev(ctx, dir, file, sub == "" || sub == "up")
+	run, err := a.prepareDev(ctx, dir, file, sub == "" || sub == "up", *openOutbound)
 	if err != nil {
 		return err
 	}
@@ -247,6 +265,12 @@ func (a *App) dev(ctx context.Context, args []string) error {
 		if len(services) > 0 {
 			upArgs = append(upArgs, "--no-deps")
 		}
+		// A service's outbound rules go with its container's network.
+		for _, name := range services {
+			if slices.Contains(run.plan.Limited, name) {
+				services = append(services, name+compose.OutboundSuffix)
+			}
+		}
 		if err := a.compose(ctx, e, run, append(upArgs, services...)...); err != nil {
 			if ctx.Err() == nil {
 				a.explainFailure(ctx, e, run)
@@ -260,7 +284,7 @@ func (a *App) dev(ctx context.Context, args []string) error {
 
 // prepareDev finds the compose file, writes the override, and (when
 // starting) checks the project's env vars against the local env file.
-func (a *App) prepareDev(ctx context.Context, base string, names []string, starting bool) (*devRun, error) {
+func (a *App) prepareDev(ctx context.Context, base string, names []string, starting, open bool) (*devRun, error) {
 	given, err := compose.FindAll(base, names)
 	if err != nil {
 		return nil, err
@@ -305,7 +329,16 @@ func (a *App) prepareDev(ctx context.Context, base string, names []string, start
 	if full != p {
 		p, run.files[0], run.expanded = full, full, true
 	}
-	opts := compose.DevOptions{}
+	opts := compose.DevOptions{WasmFolder: filepath.Join(dir, "wasm")}
+	if starting {
+		a.checkParity(ctx, run.dir, dir, given, open)
+	}
+	if saved := readOutbound(dir); saved != nil {
+		opts.Outbound = &compose.Outbound{Hosts: saved.Hosts, Folder: filepath.Join(dir, "outbound")}
+		if err := compose.WriteOutbound(opts.Outbound.Folder); err != nil {
+			return nil, err
+		}
+	}
 	if set, _ := readEnvFile(run.envPath); len(set) > 0 {
 		opts.EnvFile = run.envPath
 	}

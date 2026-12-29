@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -32,7 +33,27 @@ type DevOptions struct {
 	// CargoForge gives a project's env vars to every service. A value the
 	// compose file sets itself in environment: still wins, as on CargoForge.
 	EnvFile string
+	// Outbound, when set, limits what every service may connect to, as the
+	// project's outbound rules do on CargoForge (docs/dev-parity.md).
+	Outbound *Outbound
+	// WasmFolder is where the Dockerfiles of services with
+	// x-cargoforge.wasm go. Without it they're left as written.
+	WasmFolder string
 }
+
+// Outbound is the project's outbound rules, for the local run: a container
+// beside each service, in its network namespace, holds the firewall rules.
+type Outbound struct {
+	Hosts []string
+	// Folder has the helper's Dockerfile.
+	Folder string
+}
+
+// OutboundSuffix names a service's helper: web-outbound.
+const OutboundSuffix = "-outbound"
+
+// OutboundLabel marks one.
+const OutboundLabel = "dev.cargoforge.outbound"
 
 // DevPlan is how `cargoforge dev` runs a compose file on a local engine:
 // an override file Docker Compose reads after the user's own, which
@@ -46,6 +67,8 @@ type DevPlan struct {
 	Watched []string
 	// Notes say what runs differently than on CargoForge.
 	Notes []string
+	// Limited services may only connect to the project's outbound hosts.
+	Limited []string
 }
 
 type override struct {
@@ -110,6 +133,9 @@ func Dev(p string, opts DevOptions) (*DevPlan, error) {
 				newLimits["cpus"] = reservations["cpus"]
 			} else {
 				newLimits["cpus"] = DefaultCPUs
+				if x["wasm"] != nil {
+					newLimits["cpus"] = wasmCPUs
+				}
 			}
 		}
 		if svc["mem_limit"] == nil && limits["memory"] == nil {
@@ -120,6 +146,9 @@ func Dev(p string, opts DevOptions) (*DevPlan, error) {
 				newLimits["memory"] = svc["mem_reservation"]
 			default:
 				newLimits["memory"] = DefaultMemory
+				if x["wasm"] != nil {
+					newLimits["memory"] = wasmMemory
+				}
 			}
 		}
 		newDeploy := map[string]any{}
@@ -168,9 +197,43 @@ func Dev(p string, opts DevOptions) (*DevPlan, error) {
 			plan.Watched = append(plan.Watched, name)
 		}
 
+		if component, ok := x["wasm"].(string); ok && opts.WasmFolder != "" {
+			more, err := wasmOverride(name, svc, component, filepath.Dir(p), opts.WasmFolder)
+			if err != nil {
+				return nil, err
+			}
+			for key, value := range more {
+				o[key] = value
+			}
+		}
+
 		if len(o) > 0 {
 			out.Services[name] = o
 		}
+
+		if opts.Outbound == nil {
+			continue
+		}
+		if mode, _ := svc["network_mode"].(string); mode != "" && mode != "bridge" {
+			plan.Notes = append(plan.Notes, fmt.Sprintf(
+				"%s: outbound rules don't apply here with network_mode: %s.", name, mode))
+			continue
+		}
+		plan.Limited = append(plan.Limited, name)
+		helper := map[string]any{
+			"build":        map[string]any{"context": opts.Outbound.Folder},
+			"image":        OutboundImage,
+			"network_mode": "service:" + name,
+			"cap_add":      []string{"NET_ADMIN"},
+			"environment":  map[string]string{"ALLOWED": strings.Join(opts.Outbound.Hosts, " ")},
+			"labels":       map[string]string{OutboundLabel: name},
+			"restart":      "always",
+			"init":         true,
+		}
+		if svc["profiles"] != nil {
+			helper["profiles"] = svc["profiles"]
+		}
+		out.Services[name+OutboundSuffix] = helper
 	}
 
 	var body bytes.Buffer

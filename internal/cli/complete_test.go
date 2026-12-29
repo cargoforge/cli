@@ -50,7 +50,7 @@ func same(t *testing.T, got []string, want ...string) {
 func TestCompletesCommandsAndSubcommandsWithoutTheAPI(t *testing.T) {
 	t.Setenv("CARGOFORGE_CONFIG_DIR", t.TempDir()) // signed out
 	t.Setenv("CARGOFORGE_TOKEN", "")
-	got, last := completeLines(t, t.TempDir(), "rol")
+	got, last := completeLines(t, t.TempDir(), "rollb")
 	same(t, got, "rollback")
 	if last != ":none" {
 		t.Errorf("last = %q", last)

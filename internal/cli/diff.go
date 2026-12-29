@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -53,19 +54,36 @@ func versionArg(s string) (int, error) {
 }
 
 func (a *App) diff(ctx context.Context, args []string) error {
-	fs := a.flags("diff [VERSION] [--against VERSION] [--project NAME] [--json]", "diff")
+	fs := a.flags("diff [VERSION] [--against VERSION] [--project NAME] [--json]\n       cargoforge diff --local [-f compose.yml]   what differs between `cargoforge dev` here and the project", "diff")
 	projectName := projectFlag(fs, "project name or id")
 	against := fs.String("against", "", "the version to compare with (default: the one before)")
 	asJSON := a.jsonFlag(fs, "print it as JSON")
-	if err := fs.Parse(interspersed(args, map[string]bool{"project": true, "p": true, "against": true})); err != nil {
+	local := fs.Bool("local", false, "compare what `cargoforge dev` runs here with the live version")
+	engineName := fs.String("engine", os.Getenv("CARGOFORGE_ENGINE"), "with --local: docker, podman or nerdctl")
+	var file compose.Files
+	fs.Var(&file, "f", "with --local: the compose `file`; again for one that goes on top of it")
+	if err := fs.Parse(interspersed(args, map[string]bool{"project": true, "p": true, "against": true, "f": true, "engine": true})); err != nil {
 		return err
 	}
 	if fs.NArg() > 1 {
 		return errors.New("usage: cargoforge diff [VERSION] [--against VERSION]")
 	}
+	if *local && (fs.NArg() > 0 || *against != "") {
+		return errors.New("--local compares with the live version: leave out VERSION and --against")
+	}
+	if !*local && len(file) > 0 {
+		return errors.New("-f goes with --local")
+	}
 	client, err := a.client()
 	if err != nil {
 		return err
+	}
+	if *local {
+		project, err := a.resolveProject(ctx, client, *projectName)
+		if err != nil {
+			return err
+		}
+		return a.diffLocal(ctx, client, project, file, *engineName, *asJSON)
 	}
 	if err := requireFlag(ctx, client, diffFlag, "`cargoforge diff`"); err != nil {
 		return err

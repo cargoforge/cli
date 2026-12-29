@@ -29,19 +29,29 @@ first time), waits until it's running, and prints its public addresses.
 | `dev shell SERVICE` / `dev exec SERVICE CMD...` | A shell or one command in a local service (`--root`; `exec --new` in a fresh container) |
 | `dev build [service]` / `dev restart [service]` | Rebuild and restart, or just restart, local services |
 | `dev env pull` | Add the project's new env var names to the local env file |
+| `dev --remote [--project NAME] [--no-logs]` | Run it in a sandbox on CargoForge and copy changed files into it (still rolling out) |
+| `diff --local` | What differs between `dev` here and the live version (still rolling out) |
 | `dev PROJECT [--fresh]` | Run a copy of a project that's on CargoForge, data included |
 | `dev runtime [status\|stop\|delete\|resize]` | The built-in runtime's VM (`resize --memory GiB --cpus N`) |
 | `status` | The current deployment and addresses |
 | `logs [service] [-f] [--tail N]` | Logs; `-f` follows them live |
 | `logs [service] --search TEXT [--since 2h] [--until TIME] [--limit N]` | Find text in the logs the project keeps, across versions |
 | `metrics [service] [--since 1h]` | Requests, error rate, latency, CPU, memory and restarts of each service |
+| `connect [LOCALPORT:]SERVICE:PORT... [-- COMMAND]` | Reach a service's port from this computer or CI job, public or not |
+| `links [ls \| add PROJECT/SERVICE[:PORT] [--name NAME] \| rm NAME]` | Let this project reach a service in another of your projects, privately |
+| `scale [SERVICE --min N --max N [--cpu PERCENT] [--memory PERCENT] [--requests N] \| SERVICE --off]` | Run more copies of a service while it's busy, fewer when it's quiet |
+| `rollout [status \| on [--steps 10,50] [--minutes N] \| off \| promote \| rollback]` | Give a new version a share of the traffic first, and go back if its requests fail |
 | `alerts [ls \| add METRIC --above N [--service NAME] [--over 5m] \| rm ID]` | Get an email and a webhook when a metric passes a number |
 | `settings [show \| export]` | What the compose file sets in the project; `export` prints the block that would |
 | `members [ls \| set EMAIL viewer\|deployer\|admin \| rm EMAIL]` | Let a teammate see, deploy or manage the project |
 | `events [--since 7d] [--until TIME] [--project NAME] [--csv]` | What happened on the account and who did it |
 | `modules [ls \| show MODULE \| publish FILE \| share NAME \| unshare NAME \| withdraw NAME@N \| expand [FILE]]` | Ready-made services with inputs for the compose file: CargoForge's, and your own |
+| `runner [ls \| add NAME [--label LABEL] \| rm NAME \| start [--jobs N] [--allow-builds] [--once]]` | Run pipeline steps on your own machines |
 | `log-settings [show \| set --days N]` | Keep the project's logs for some days (0 stops and deletes them) |
 | `log-drains [ls \| add URL \| rm ID \| test ID]` | Send the project's logs to a log service |
+| `second-region [show \| set REGION \| off \| return]` | The region a project moves to when its own is lost |
+| `telemetry [status \| on \| off \| metrics [NAME] \| send URL \| test ID \| unsend ID]` | Take the traces, metrics and logs a project's apps send over OpenTelemetry, and pass them on |
+| `traces [TRACE_ID] [--service NAME] [--errors] [--slower 500ms] [--since 1h]` | Find requests that were slow or failed, and see which part of them |
 | `up --ttl 30m` | Deploy to a sandbox that deletes itself after that long (up to 1h); again extends it |
 | `exec SERVICE CMD...` | Run a command in a sandbox's service; exits with its exit code |
 | `extend 30m` / `end` | Give the sandbox more time, or delete it now |
