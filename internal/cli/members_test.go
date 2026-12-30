@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -80,6 +81,11 @@ func TestEvents(t *testing.T) {
 	}
 	if r := testApp(t, dir, "", "events", "--csv", "--project", projectID); r.out.String() != "occurred_at,label\r\n" || !strings.Contains(query, "project_id="+projectID) {
 		t.Errorf("csv: %q, asked %s", r.out.String(), query)
+	}
+	// One document: the server's, with nothing after it (platform QA,
+	// Dec 30: "Extra data" after the list).
+	if r := testApp(t, dir, "", "events", "--json"); r.code != 0 || !json.Valid(r.out.Bytes()) {
+		t.Errorf("--json: exit %d: %q", r.code, r.out.String())
 	}
 	if r := testApp(t, dir, "", "events", "--csv", "--json"); r.code == 0 {
 		t.Error("--csv --json was taken")

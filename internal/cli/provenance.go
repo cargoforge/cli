@@ -129,6 +129,8 @@ func (a *App) provenance(ctx context.Context, args []string) error {
 			return err
 		}
 		if *output == "" {
+			// The SBOM is the document: with --json, finish adds none.
+			a.printedJSON = true
 			_, err = a.Out.Write(data)
 			return err
 		}

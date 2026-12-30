@@ -153,6 +153,8 @@ func (a *App) events(ctx context.Context, args []string) error {
 		defer fmt.Fprintf(a.Err, "[there are older events too: use --until %s]\n", before)
 	}
 	if *asCSV || *asJSON {
+		// The server's document is the one --json prints: finish adds none.
+		a.printedJSON = true
 		_, err := io.Copy(a.Out, resp.Body)
 		return err
 	}
