@@ -41,6 +41,12 @@ type App struct {
 	in         *bufio.Reader
 	progress   *progress // nil shows none
 	noProgress bool      // --no-progress
+	// screen is the terminal the live view of a deploy draws on (live.go),
+	// nil for none; liveHint is what `up` knows of the services.
+	screen   *liveScreen
+	liveHint *liveHint
+	// liveShown: the live view was drawn where stdout goes too.
+	liveShown bool
 	// json: --json was given, so stdout holds one JSON document and what's
 	// for a person goes to stderr (output.go).
 	json bool
@@ -68,6 +74,7 @@ func NewApp() *App {
 		Sleep:        sleep,
 		PollInterval: 3 * time.Second,
 		progress:     newProgress(),
+		screen:       newLiveScreen(),
 	}
 }
 

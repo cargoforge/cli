@@ -109,6 +109,10 @@ func (a *App) up(ctx context.Context, args []string) error {
 		a.sandboxHint(project)
 		return nil
 	}
+	a.liveHint = &liveHint{services: parsed.Services}
+	for _, b := range parsed.Builds {
+		a.liveHint.builds = append(a.liveHint.builds, b.Service)
+	}
 	err = a.waitAndReport(ctx, client, project, deployment.ID)
 	a.sandboxHint(project)
 	return err
@@ -368,7 +372,9 @@ func (a *App) waitAndReport(ctx context.Context, client *api.Client, project *ap
 	}
 	switch d.ActualState {
 	case "running":
-		a.printf("Deployed.\n")
+		if !a.liveShown {
+			a.printf("Deployed.\n") // the live view's last line says so
+		}
 		a.printImagePathNotices(d)
 		return a.printEndpoints(ctx, client, project)
 	case "degraded":
@@ -391,6 +397,9 @@ func deployProblem(d api.Deployment) string {
 // waitDeployment follows the deployment until it settles or upWaitLimit
 // passes (settled false: it carries on), saying each new state.
 func (a *App) waitDeployment(ctx context.Context, client *api.Client, project *api.Project, deploymentID string) (api.Deployment, bool, error) {
+	if a.liveOn(ctx, client) {
+		return a.waitLive(ctx, client, project, deploymentID)
+	}
 	path := "/projects/" + api.Escape(project.ID) + "/deployments/" + api.Escape(deploymentID)
 	deadline := time.Now().Add(upWaitLimit)
 	last := ""

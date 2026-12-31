@@ -67,7 +67,7 @@ first time), waits until it's running, and prints its public addresses.
 | `completion bash\|zsh\|fish` | Tab completion script |
 
 Every command but `login`, `logout`, `shell`, `dev`, `move` and `completion` takes `--json`: stdout then holds one JSON document (a failure has a `cli_error` object), and what's for a person goes to stderr. Exit codes are stable: 0 ok, 1 error, 2 usage, 3 not signed in, 4 not found, 5 the deployment failed, 6 stopped waiting, 7 CargoForge unavailable (retry), 130 cancelled; `exec`, `run` and `test` exit with the command's own code. See the [CLI docs](https://docs.cargoforge.dev/automate/cli/#scripting). `-p NAME` is short for `--project NAME`.
-`--no-progress` (or `CARGOFORGE_NO_PROGRESS=1`) hides the line that shows what it's waiting for.
+`--no-progress` (or `CARGOFORGE_NO_PROGRESS=1`) hides the line that shows what it's waiting for. Where it's rolled out, a deploy at a terminal draws a line per service with its step and a tick, like `docker compose up`; `CARGOFORGE_PROGRESS=plain` keeps the one line.
 
 Full docs: https://docs.cargoforge.dev/automate/cli/
 
