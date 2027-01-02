@@ -30,7 +30,7 @@ func TestServersListsEachServer(t *testing.T) {
 	f.json("GET /servers", 200, map[string]any{
 		"servers": []map[string]any{{
 			"id": "s1", "name": "Server 1", "label": "Server 1 (Paris)", "region": "eu_mena",
-			"region_label": "EU / MENA", "location": "Paris", "status": "up", "cpu_count": 16,
+			"region_label": "EU", "location": "Paris", "status": "up", "cpu_count": 16,
 			"total_memory_mb": 65536, "storage_size_mb": 1024000, "storage_free_mb": 512000,
 			"now":                map[string]any{"cpu_percent": 12.0, "memory_percent": 40.0, "disk_percent": 20.0},
 			"uptime_30d_percent": 99.98, "memory_reserved_mb": 20480, "memory_usable_mb": 58982,

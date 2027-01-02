@@ -20,8 +20,8 @@ func regionChoicesFor(f *fakeAPI, upgradeRequired []string) {
 		"paused_regions":           []string{},
 		"upgrade_required_regions": upgradeRequired,
 		"regions": []map[string]any{
-			{"id": "eu_mena", "label": "EU / MENA", "description": "", "premium": false},
-			{"id": "eu_mena_premium", "label": "EU / MENA Premium", "description": "", "premium": true},
+			{"id": "eu_mena", "label": "EU", "description": "", "premium": false},
+			{"id": "eu_mena_premium", "label": "EU Premium", "description": "", "premium": true},
 			{"id": "us_na_premium", "label": "US / North America Premium", "description": "", "premium": true},
 		},
 	})
@@ -52,8 +52,8 @@ func TestRegionsListsPremiumAndStatus(t *testing.T) {
 	}
 	out := r.out.String()
 	for _, want := range []string{
-		"eu_mena            EU / MENA, available (closest to you)",
-		"eu_mena_premium    EU / MENA Premium (premium hardware), available",
+		"eu_mena            EU, available (closest to you)",
+		"eu_mena_premium    EU Premium (premium hardware), available",
 		"us_na_premium      US / North America Premium (premium hardware), coming soon",
 	} {
 		if !strings.Contains(out, want) {

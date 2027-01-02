@@ -16,7 +16,7 @@ func TestSecondRegion(t *testing.T) {
 	f.project()
 	path := "/projects/" + projectID + "/second-region"
 	us := map[string]any{"id": "us_na", "label": "US / North America"}
-	eu := map[string]any{"id": "eu_mena", "label": "EU / MENA"}
+	eu := map[string]any{"id": "eu_mena", "label": "EU"}
 	f.json("GET "+path, 200, map[string]any{"available": true, "home": eu, "choices": []any{us}})
 	if out := testApp(t, dir, "", "second-region").out.String(); !strings.Contains(out, "set REGION`: us_na") {
 		t.Errorf("show: %s", out)
